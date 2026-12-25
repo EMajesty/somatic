@@ -4,7 +4,9 @@ use crate::theme::{
     TEXT_MUTED,
 };
 use egui::{Color32, CornerRadius, Frame, RichText, Sense, Stroke, Ui};
-use somatic_core::{ComponentClass, ComponentId, Vec2Mm};
+use somatic_core::{
+    BoardInstance, BoardInstanceId, BoardOrientation, ComponentClass, ComponentId, Vec2Mm,
+};
 
 /// Imported KiCad Component Browser, Unplaced Components List, Composite Controls
 /// (referencing existing electrical parts), PCB Assemblies, and Virtual-Only Controls.
@@ -35,7 +37,7 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
         let unplaced: Vec<_> = app
             .project
             .layout
-            .unplaced_components(&app.project.hardware, &app.registry, true)
+            .unplaced_components(&app.resolved.hardware, &app.registry, true)
             .into_iter()
             .filter(|c| {
                 query.is_empty()
@@ -129,7 +131,7 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
 
         // 2. IMPORTED KICAD COMPONENTS BROWSER (Placed & Hardware Inventory)
         let placed_items: Vec<_> = app
-            .project
+            .resolved
             .hardware
             .components
             .iter()
@@ -197,7 +199,7 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
         let electrical_sel_count = app
             .selected_components
             .iter()
-            .filter(|id| app.project.hardware.component(id).is_some())
+            .filter(|id| app.resolved.hardware.component(id).is_some())
             .count();
 
         egui::CollapsingHeader::new(
@@ -237,11 +239,12 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
                                 let sel = app.selected_components.clone();
                                 let reg = app.registry.clone();
                                 if !name.is_empty() {
+                                    let hw_snap = app.resolved.hardware.clone();
                                     app.apply_mutation(format!("Create composite '{name}'"), |p| {
                                         p.layout.create_composite_from_electrical(
                                             &sel,
                                             name,
-                                            &p.hardware,
+                                            &hw_snap,
                                             &reg,
                                         );
                                     });
@@ -261,7 +264,7 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 let member_refs: Vec<String> = comp
                     .member_components
                     .iter()
-                    .filter_map(|id| app.project.hardware.component(id).map(|c| c.reference.clone()))
+                    .filter_map(|id| app.resolved.hardware.component(id).map(|c| c.reference.clone()))
                     .collect();
                 ui.horizontal(|ui| {
                     if ui
@@ -287,33 +290,107 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
 
         ui.add_space(4.0);
 
-        // 4. PCB ASSEMBLIES (Multi-PCB Support)
+        // 4. BOARD DESIGNS & PHYSICAL INSTANCES (Modular Multi-Board Support)
         egui::CollapsingHeader::new(
             RichText::new(format!(
-                "PCB Assemblies ({})",
-                app.project.layout.assemblies.len()
+                "Board Designs ({}) & Instances ({})",
+                app.project.system.designs.len(),
+                app.project.system.instances.len()
             ))
             .strong()
             .color(ACCENT_EMERALD),
         )
         .default_open(true)
         .show(ui, |ui| {
-            if app.project.layout.assemblies.is_empty() {
+            if app.project.system.designs.is_empty() {
                 ui.label(
-                    RichText::new("No .kicad_pcb imported (manual arrangement active).")
+                    RichText::new("No KiCad board imported yet.")
                         .size(10.0)
                         .color(TEXT_MUTED),
                 );
             } else {
-                let asm_ids: Vec<_> = app
+                // Board design list with "+ Add Repeated Instance" button
+                let designs_snap: Vec<_> = app
                     .project
-                    .layout
-                    .assemblies
+                    .system
+                    .designs
                     .iter()
-                    .map(|a| a.id.clone())
+                    .map(|d| {
+                        (
+                            d.id.clone(),
+                            d.name.clone(),
+                            d.pcb_templates.len(),
+                            app.project.system.instances_of_design(&d.id).len(),
+                        )
+                    })
                     .collect();
-                for aid in asm_ids {
-                    let Some(asm) = app.project.layout.assembly(&aid).cloned() else {
+                for (did, dname, pcb_n, inst_n) in designs_snap {
+                    ui.horizontal(|ui| {
+                        let is_sel = app.selected_board_design.as_ref() == Some(&did);
+                        if ui
+                            .selectable_label(
+                                is_sel,
+                                RichText::new(format!("{dname} ({inst_n}×, {pcb_n} PCB)"))
+                                    .size(10.5)
+                                    .monospace(),
+                            )
+                            .clicked()
+                        {
+                            app.selected_board_design = Some(did.clone());
+                        }
+                        if ui
+                            .small_button("+ Instance")
+                            .on_hover_text("Add another physical instance of this KiCad board design")
+                            .clicked()
+                        {
+                            let next_num = inst_n + 1;
+                            let new_inst_id = BoardInstanceId::new(format!(
+                                "inst_{}_{}",
+                                did.0.strip_prefix("brd_").unwrap_or(&did.0),
+                                next_num
+                            ));
+                            let new_name = format!("{dname}-{next_num}");
+                            let next_x = app
+                                .project
+                                .system
+                                .rendered_boards()
+                                .iter()
+                                .map(|b| b.bounds_mm.max.x + 10.0)
+                                .fold(10.0_f32, f32::max);
+                            let reg = app.registry.clone();
+                            app.apply_mutation(format!("Add board instance {new_name}"), |p| {
+                                p.add_board_instance(
+                                    BoardInstance {
+                                        id: new_inst_id,
+                                        name: new_name,
+                                        design_id: did,
+                                        enabled: true,
+                                        origin_mm: Vec2Mm::new(next_x, 10.0),
+                                        rotation_deg: 0.0,
+                                        orientation: BoardOrientation::TopUp,
+                                        visible: true,
+                                        locked: false,
+                                    },
+                                    &reg,
+                                );
+                            });
+                        }
+                    });
+                }
+
+                ui.add_space(4.0);
+
+                // Physical board instances with independent X, Y, rotation, orientation & enable toggle
+                let inst_ids: Vec<_> = app
+                    .project
+                    .system
+                    .instances
+                    .iter()
+                    .map(|i| i.id.clone())
+                    .collect();
+                let mut remove_inst: Option<BoardInstanceId> = None;
+                for iid in inst_ids {
+                    let Some(inst) = app.project.system.instance(&iid).cloned() else {
                         continue;
                     };
                     Frame::new()
@@ -323,43 +400,93 @@ pub fn show_components_panel(app: &mut SomaticApp, ui: &mut Ui) {
                         .inner_margin(4.0)
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let mut vis = asm.visible;
-                                if ui.checkbox(&mut vis, "").changed() {
-                                    app.apply_mutation("Toggle PCB visibility", |p| {
-                                        if let Some(a) = p.layout.assembly_mut(&aid) {
-                                            a.visible = vis;
+                                let mut en = inst.enabled;
+                                if ui
+                                    .checkbox(&mut en, "")
+                                    .on_hover_text("Enable / disable physical board instance")
+                                    .changed()
+                                {
+                                    app.apply_mutation("Toggle board instance enabled", |p| {
+                                        if let Some(i) = p.system.instance_mut(&iid) {
+                                            i.enabled = en;
                                         }
                                     });
                                 }
-                                ui.label(RichText::new(&asm.name).size(11.0).strong());
+                                let mut vis = inst.visible;
+                                if ui
+                                    .checkbox(&mut vis, "")
+                                    .on_hover_text("Show / hide PCB outline")
+                                    .changed()
+                                {
+                                    app.apply_mutation("Toggle board visibility", |p| {
+                                        if let Some(i) = p.system.instance_mut(&iid) {
+                                            i.visible = vis;
+                                        }
+                                    });
+                                }
+                                ui.label(RichText::new(&inst.name).size(11.0).strong());
+                                if app.project.system.instances.len() > 1
+                                    && ui.small_button("×").on_hover_text("Remove instance").clicked()
+                                {
+                                    remove_inst = Some(iid.clone());
+                                }
                             });
-                            ui.label(
-                                RichText::new(format!(
-                                    "{:.0}×{:.0} mm",
-                                    asm.board_size_mm.x, asm.board_size_mm.y
-                                ))
-                                .monospace()
-                                .size(9.5)
-                                .color(TEXT_MUTED),
-                            );
-                            let mut ox = asm.origin_mm.x;
-                            let mut oy = asm.origin_mm.y;
+
+                            let mut ox = inst.origin_mm.x;
+                            let mut oy = inst.origin_mm.y;
+                            let mut rot = inst.rotation_deg;
+                            let mut orient = inst.orientation;
+                            let mut changed = false;
                             ui.horizontal(|ui| {
                                 ui.label("X");
-                                let cx = ui
+                                changed |= ui
                                     .add(egui::DragValue::new(&mut ox).speed(1.0).suffix("mm"))
                                     .changed();
                                 ui.label("Y");
-                                let cy = ui
+                                changed |= ui
                                     .add(egui::DragValue::new(&mut oy).speed(1.0).suffix("mm"))
                                     .changed();
-                                if cx || cy {
-                                    app.apply_mutation("Move PCB assembly", |p| {
-                                        p.layout.translate_assembly(&aid, Vec2Mm::new(ox, oy));
-                                    });
-                                }
                             });
+                            ui.horizontal(|ui| {
+                                ui.label("Rot");
+                                changed |= ui
+                                    .add(egui::DragValue::new(&mut rot).speed(1.0).suffix("°"))
+                                    .changed();
+                                if ui.small_button("+90°").clicked() {
+                                    rot = (rot + 90.0).rem_euclid(360.0);
+                                    changed = true;
+                                }
+                                egui::ComboBox::from_id_salt(("orient", &iid))
+                                    .selected_text(orient.label())
+                                    .width(96.0)
+                                    .show_ui(ui, |ui| {
+                                        for opt in [
+                                            BoardOrientation::TopUp,
+                                            BoardOrientation::BottomUpFlipX,
+                                            BoardOrientation::BottomUpFlipY,
+                                        ] {
+                                            if ui.selectable_value(&mut orient, opt, opt.label()).changed() {
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+                            });
+                            if changed {
+                                app.apply_mutation("Transform board instance", |p| {
+                                    p.transform_board_instance(
+                                        &iid,
+                                        Vec2Mm::new(ox, oy),
+                                        rot,
+                                        orient,
+                                    );
+                                });
+                            }
                         });
+                }
+                if let Some(rem_id) = remove_inst {
+                    app.apply_mutation("Remove board instance", |p| {
+                        p.remove_board_instance(&rem_id);
+                    });
                 }
             }
         });

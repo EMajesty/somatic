@@ -4,7 +4,7 @@ use crate::theme::{
     BORDER_HAIRLINE, TEXT_MUTED,
 };
 use egui::{CornerRadius, Frame, RichText, Stroke, Ui};
-use somatic_core::{CircuitIssueSeverity, ErcSeverity};
+use somatic_core::{CircuitIssueSeverity, ErcSeverity, HarnessVerificationStatus};
 
 /// Read-only Derived Hardware Inspector.
 ///
@@ -41,7 +41,7 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 );
             });
 
-            if let Some(src) = app.project.hardware.sources.first() {
+            if let Some(src) = app.resolved.hardware.sources.first() {
                 let rev_str = src
                     .revision
                     .as_deref()
@@ -53,8 +53,8 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                         src.path,
                         src.sheet_count,
                         src.importer,
-                        app.project.hardware.components.len(),
-                        app.project.hardware.nets.len()
+                        app.resolved.hardware.components.len(),
+                        app.resolved.hardware.nets.len()
                     ))
                     .monospace()
                     .size(10.0)
@@ -138,6 +138,169 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
             ui.add_space(4.0);
         }
 
+        // 1.5. Inter-Board Connector-to-Connector Harness Assignments
+        egui::CollapsingHeader::new(
+            RichText::new(format!(
+                "Inter-Board Harness Assignments ({} links, {} board instances)",
+                app.project.system.harness_links.len(),
+                app.project.system.instances.len()
+            ))
+            .strong()
+            .color(ACCENT_CYAN),
+        )
+        .default_open(app.project.system.is_multi_board())
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(
+                    "Explicit connector-to-connector cable links between board instances. Unverified assignments are flagged separately from KiCad schematic connectivity.",
+                )
+                .size(10.0)
+                .color(TEXT_MUTED),
+            );
+            let links_snap = app.project.system.harness_links.clone();
+            let mut remove_idx = None;
+            for (idx, link) in links_snap.iter().enumerate() {
+                ui.horizontal_wrapped(|ui| {
+                    let mut en = link.enabled;
+                    if ui.checkbox(&mut en, "").changed() {
+                        app.apply_mutation("Toggle harness link", |p| {
+                            if let Some(h) = p.system.harness_links.get_mut(idx) {
+                                h.enabled = en;
+                            }
+                        });
+                    }
+                    let (badge, col) = match link.status {
+                        HarnessVerificationStatus::Verified => ("VERIFIED", ACCENT_EMERALD),
+                        HarnessVerificationStatus::Provisional => ("UNVERIFIED", ACCENT_AMBER),
+                    };
+                    if ui
+                        .small_button(RichText::new(badge).monospace().color(col))
+                        .on_hover_text("Toggle physical verification status")
+                        .clicked()
+                    {
+                        app.apply_mutation("Toggle harness verification", |p| {
+                            if let Some(h) = p.system.harness_links.get_mut(idx) {
+                                h.status = match h.status {
+                                    HarnessVerificationStatus::Provisional => {
+                                        HarnessVerificationStatus::Verified
+                                    }
+                                    HarnessVerificationStatus::Verified => {
+                                        HarnessVerificationStatus::Provisional
+                                    }
+                                };
+                            }
+                        });
+                    }
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {}.{} ↔ {}.{} [{}]",
+                            link.name,
+                            link.from_instance,
+                            link.from_connector_ref,
+                            link.to_instance,
+                            link.to_connector_ref,
+                            link.pin_mapping.summary()
+                        ))
+                        .monospace()
+                        .size(10.5),
+                    );
+                    if ui.small_button("×").clicked() {
+                        remove_idx = Some(idx);
+                    }
+                });
+            }
+            if let Some(i) = remove_idx {
+                app.apply_mutation("Remove harness link", |p| {
+                    p.system.harness_links.remove(i);
+                });
+            }
+
+            if !app.project.system.instances.is_empty() {
+                ui.add_space(4.0);
+                let inst_list: Vec<_> = app
+                    .project
+                    .system
+                    .instances
+                    .iter()
+                    .map(|i| (i.id.clone(), i.name.clone(), i.design_id.clone()))
+                    .collect();
+                if app.harness_draft.from_instance.is_none() {
+                    app.harness_draft.from_instance = Some(inst_list[0].0.clone());
+                }
+                if app.harness_draft.to_instance.is_none() {
+                    app.harness_draft.to_instance = Some(
+                        inst_list
+                            .get(1)
+                            .unwrap_or(&inst_list[0])
+                            .0
+                            .clone(),
+                    );
+                }
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.harness_draft.name)
+                            .hint_text("Link name")
+                            .desired_width(90.0),
+                    );
+                    egui::ComboBox::from_id_salt("hrn_from_inst")
+                        .selected_text(
+                            app.harness_draft
+                                .from_instance
+                                .as_ref()
+                                .and_then(|id| app.project.system.instance(id))
+                                .map(|i| i.name.as_str())
+                                .unwrap_or("From"),
+                        )
+                        .width(85.0)
+                        .show_ui(ui, |ui| {
+                            for (iid, iname, _) in &inst_list {
+                                ui.selectable_value(
+                                    &mut app.harness_draft.from_instance,
+                                    Some(iid.clone()),
+                                    iname,
+                                );
+                            }
+                        });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.harness_draft.from_connector)
+                            .hint_text("J1")
+                            .desired_width(40.0),
+                    );
+                    ui.label("↔");
+                    egui::ComboBox::from_id_salt("hrn_to_inst")
+                        .selected_text(
+                            app.harness_draft
+                                .to_instance
+                                .as_ref()
+                                .and_then(|id| app.project.system.instance(id))
+                                .map(|i| i.name.as_str())
+                                .unwrap_or("To"),
+                        )
+                        .width(85.0)
+                        .show_ui(ui, |ui| {
+                            for (iid, iname, _) in &inst_list {
+                                ui.selectable_value(
+                                    &mut app.harness_draft.to_instance,
+                                    Some(iid.clone()),
+                                    iname,
+                                );
+                            }
+                        });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.harness_draft.to_connector)
+                            .hint_text("J1")
+                            .desired_width(40.0),
+                    );
+                    ui.checkbox(&mut app.harness_draft.reversed, "Rev");
+                    if ui.small_button("+ Link").clicked() {
+                        app.add_harness_from_draft();
+                    }
+                });
+            }
+        });
+        ui.add_space(4.0);
+
         // 2. KiCad ERC Report
         egui::CollapsingHeader::new(
             RichText::new("KiCad ERC Report")
@@ -145,14 +308,14 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 .color(ACCENT_AMBER),
         )
         .default_open(
-            app.project
+            app.resolved
                 .hardware
                 .erc_report
                 .as_ref()
                 .is_some_and(|e| !e.violations.is_empty()),
         )
         .show(ui, |ui| {
-            if let Some(ref erc) = app.project.hardware.erc_report {
+            if let Some(ref erc) = app.resolved.hardware.erc_report {
                 if erc.violations.is_empty() {
                     ui.label(
                         RichText::new(format!("ERC clean (0 violations) — source: {}", erc.source))
@@ -535,11 +698,26 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
             .default_open(true)
             .show(ui, |ui| {
                 for ch in &app.derived.led_chains {
+                    let sh = ch
+                        .level_shifter_ref
+                        .as_deref()
+                        .map(|s| format!(" via {s}"))
+                        .unwrap_or_default();
                     let res = ch
                         .series_resistor_ref
                         .as_deref()
-                        .map(|r| format!(" via {r}"))
+                        .map(|r| format!(" + {r}"))
                         .unwrap_or_default();
+                    let tail = ch
+                        .external_tail_connector
+                        .as_deref()
+                        .map(|t| format!(" → [ext {t}]"))
+                        .unwrap_or_default();
+                    let unv = if ch.via_unverified_harness {
+                        " [UNVERIFIED HARNESS]"
+                    } else {
+                        ""
+                    };
                     let order: Vec<String> = ch
                         .pixels
                         .iter()
@@ -547,11 +725,15 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                         .collect();
                     ui.label(
                         RichText::new(format!(
-                            "{} ({}.{}{}) → {}",
+                            "{} ({}.{}{}{}) [{} px]{}{}: {}",
                             ch.protocol,
                             ch.mcu_ref,
                             ch.data_pin,
+                            sh,
                             res,
+                            ch.pixels.len(),
+                            tail,
+                            unv,
                             order.join(" → ")
                         ))
                         .monospace()
@@ -605,13 +787,13 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
         egui::CollapsingHeader::new(
             RichText::new(format!(
                 "Imported KiCad Nets ({})",
-                app.project.hardware.nets.len()
+                app.resolved.hardware.nets.len()
             ))
             .color(TEXT_MUTED),
         )
         .default_open(false)
         .show(ui, |ui| {
-            for net in &app.project.hardware.nets {
+            for net in &app.resolved.hardware.nets {
                 let members: Vec<String> = net
                     .nodes
                     .iter()

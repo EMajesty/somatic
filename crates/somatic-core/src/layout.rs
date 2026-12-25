@@ -1,56 +1,15 @@
-use crate::geometry::{
-    AlignMode, DistributeAxis, EnclosureSpec, LineSegmentMm, MountingHole, RectMm, Vec2Mm,
-};
+use crate::geometry::{AlignMode, DistributeAxis, EnclosureSpec, RectMm, Vec2Mm};
 use crate::hardware::ImportedHardware;
-use crate::ids::{AssemblyId, ComponentId, CompositeId, DefinitionId, GroupId};
+use crate::ids::{AssemblyId, BoardInstanceId, ComponentId, CompositeId, DefinitionId, GroupId};
 use crate::library::{ComponentDefinition, ComponentRegistry, LedColorMode};
+use crate::multiboard::{BoardDesign, BoardInstance};
 use serde::{Deserialize, Serialize};
-
-/// An optional physical PCB assembly imported from a `.kicad_pcb` file.
-/// Multiple assemblies can coexist on one controller enclosure surface.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PcbAssembly {
-    pub id: AssemblyId,
-    pub name: String,
-    pub source_path: String,
-    pub origin_mm: Vec2Mm,
-    pub rotation_deg: f32,
-    pub board_size_mm: Vec2Mm,
-    #[serde(default)]
-    pub outline_segments_mm: Vec<LineSegmentMm>,
-    #[serde(default)]
-    pub mounting_holes: Vec<MountingHole>,
-    #[serde(default = "default_true")]
-    pub visible: bool,
-    #[serde(default)]
-    pub locked: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-impl PcbAssembly {
-    pub fn local_to_surface(&self, local_mm: Vec2Mm) -> Vec2Mm {
-        self.origin_mm + local_mm.rotate_deg(self.rotation_deg)
-    }
-
-    pub fn bounds_mm(&self) -> RectMm {
-        let center_local = Vec2Mm::new(self.board_size_mm.x * 0.5, self.board_size_mm.y * 0.5);
-        let center_world = self.local_to_surface(center_local);
-        RectMm::from_rotated_center_size(
-            center_world,
-            self.board_size_mm.x,
-            self.board_size_mm.y,
-            self.rotation_deg,
-        )
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PlacementSource {
     PcbImported {
+        instance_id: BoardInstanceId,
         assembly_id: AssemblyId,
         local_pos_mm: Vec2Mm,
         local_rot_deg: f32,
@@ -138,16 +97,17 @@ pub struct WorldLedEmitter {
     pub fixed_color: Option<[u8; 3]>,
 }
 
-/// Physical controller surface layout: enclosure, optional PCB assemblies, placements,
+/// Physical controller surface layout: enclosure, component placements,
 /// virtual-only controls, composites (referencing electrical parts), and visual groups.
+///
+/// Physical PCB geometry and per-instance transforms live cleanly in `HardwareSystem`
+/// (`BoardDesign::pcb_templates` + `BoardInstance`), eliminating duplicated assembly state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PhysicalLayout {
     pub enclosure: EnclosureSpec,
     pub grid_pitch_mm: f32,
     pub snap_to_grid: bool,
     pub snap_to_guides: bool,
-    #[serde(default)]
-    pub assemblies: Vec<PcbAssembly>,
     #[serde(default)]
     pub placements: Vec<SurfacePlacement>,
     #[serde(default)]
@@ -165,7 +125,6 @@ impl Default for PhysicalLayout {
             grid_pitch_mm: 5.0,
             snap_to_grid: true,
             snap_to_guides: true,
-            assemblies: Vec::new(),
             placements: Vec::new(),
             virtual_controls: Vec::new(),
             composites: Vec::new(),
@@ -191,16 +150,24 @@ impl PhysicalLayout {
         self.virtual_controls.iter_mut().find(|v| &v.id == id)
     }
 
-    pub fn assembly(&self, id: &AssemblyId) -> Option<&PcbAssembly> {
-        self.assemblies.iter().find(|a| &a.id == id)
-    }
-
-    pub fn assembly_mut(&mut self, id: &AssemblyId) -> Option<&mut PcbAssembly> {
-        self.assemblies.iter_mut().find(|a| &a.id == id)
-    }
-
     pub fn group(&self, id: &GroupId) -> Option<&ComponentGroup> {
         self.groups.iter().find(|g| &g.id == id)
+    }
+
+    /// Zero-allocation definition lookup against `HardwareSystem` + virtual controls.
+    pub fn resolve_definition_in_system<'a>(
+        &self,
+        id: &ComponentId,
+        system: &crate::multiboard::HardwareSystem,
+        registry: &'a ComponentRegistry,
+    ) -> Option<&'a ComponentDefinition> {
+        if let Some(def) = system.resolve_component_definition(id, registry) {
+            return Some(def);
+        }
+        if let Some(vc) = self.virtual_control(id) {
+            return registry.get(&vc.definition_id);
+        }
+        None
     }
 
     /// Resolve a component's definition (whether imported from KiCad or virtual-only).
@@ -312,27 +279,21 @@ impl PhysicalLayout {
         deleted_virtuals
     }
 
-    /// Move a PCB assembly and update all `PcbImported` placements attached to it.
-    pub fn translate_assembly(&mut self, assembly_id: &AssemblyId, new_origin_mm: Vec2Mm) {
-        let Some(asm) = self.assembly_mut(assembly_id) else {
-            return;
-        };
-        asm.origin_mm = new_origin_mm;
-        let asm_snap = asm.clone();
-        self.sync_assembly_placements(&asm_snap);
-    }
-
-    pub fn sync_assembly_placements(&mut self, asm: &PcbAssembly) {
+    /// Re-project all `PcbImported` placements belonging to `inst` after its origin, rotation,
+    /// or mounting orientation changes.
+    pub fn sync_instance_placements(&mut self, inst: &BoardInstance, design: &BoardDesign) {
         for pl in &mut self.placements {
             if let PlacementSource::PcbImported {
+                instance_id,
                 assembly_id,
                 local_pos_mm,
                 local_rot_deg,
             } = &pl.source
-                && assembly_id == &asm.id
+                && instance_id == &inst.id
+                && let Some(tpl) = design.pcb_template(assembly_id)
             {
-                pl.position_mm = asm.local_to_surface(*local_pos_mm);
-                pl.rotation_deg = (local_rot_deg + asm.rotation_deg).rem_euclid(360.0);
+                pl.position_mm = inst.local_to_surface(tpl, *local_pos_mm);
+                pl.rotation_deg = inst.local_rot_to_surface(tpl, *local_rot_deg);
             }
         }
     }
@@ -409,12 +370,14 @@ impl PhysicalLayout {
             if let Some(imp) = hardware.component(id)
                 && let Some(def) = registry.get(imp.effective_definition_id())
             {
-                if def.has_led_emitters() {
+                if def.has_led_emitters() && !def.has_midi_capabilities() {
                     leds.push(id.clone());
                 } else if def.has_midi_capabilities() && primary.is_none() {
                     primary = Some(id.clone());
                     kind = match def.id.as_str() {
-                        "somatic.input.encoder" => CompositeKind::IlluminatedEncoder,
+                        "somatic.input.encoder" | "somatic.input.rgb_encoder" => {
+                            CompositeKind::IlluminatedEncoder
+                        }
                         "somatic.input.fsr_pad" => CompositeKind::RgbVelocityPad,
                         "somatic.input.button" => CompositeKind::IlluminatedButton,
                         _ => CompositeKind::Custom,
@@ -576,6 +539,34 @@ impl PhysicalLayout {
                 }
             }
         }
+    }
+
+    /// World-space mm coordinates for every placed LED emitter (zero-allocation against `HardwareSystem`).
+    pub fn world_led_emitters_in_system(
+        &self,
+        system: &crate::multiboard::HardwareSystem,
+        registry: &ComponentRegistry,
+    ) -> Vec<WorldLedEmitter> {
+        let mut out = Vec::new();
+        for pl in &self.placements {
+            let Some(def) = self.resolve_definition_in_system(&pl.component_id, system, registry)
+            else {
+                continue;
+            };
+            for emitter in &def.footprint.led_emitters {
+                let rotated = emitter.local_offset_mm.rotate_deg(pl.rotation_deg);
+                out.push(WorldLedEmitter {
+                    component_id: pl.component_id.clone(),
+                    group_id: pl.group_id.clone(),
+                    slot_id: emitter.slot_id.clone(),
+                    world_pos_mm: pl.position_mm + rotated,
+                    radius_mm: emitter.radius_mm,
+                    color_mode: emitter.color_mode,
+                    fixed_color: emitter.fixed_color,
+                });
+            }
+        }
+        out
     }
 
     /// World-space mm coordinates for every placed LED emitter on the controller surface.

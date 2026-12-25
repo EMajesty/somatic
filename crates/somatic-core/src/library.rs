@@ -90,6 +90,7 @@ pub enum PassiveKind {
     Connector,
     PowerFlag,
     MountingHole,
+    PowerRegulator,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -212,6 +213,10 @@ pub enum PinRole {
     EncoderSw2,
     LedAnode,
     LedCathode,
+    LedRed,
+    LedGreen,
+    LedBlue,
+    LedCommon,
     LedDataIn,
     LedDataOut,
     I2cSda,
@@ -220,16 +225,22 @@ pub enum PinRole {
     SpiSck,
     SpiLatch,
     SpiCascadeOut,
+    PwmBlank,
+    PwmIref,
     ShiftSerialIn,
     ShiftSerialOut,
     ShiftClock,
     ShiftLatch,
+    ShiftClockEnable,
     ShiftBit(u8),
     MuxCommon,
     MuxSelect(u8),
     MuxEnable,
     MuxChannel(u8),
     DriverChannel(u8),
+    BufferOe(u8),
+    BufferIn(u8),
+    BufferOut(u8),
     PowerVdd,
     PowerVss,
 }
@@ -243,9 +254,31 @@ pub struct PinRoleSpec {
 }
 
 impl PinRoleSpec {
+    /// Match a KiCad pin against this role spec.
+    ///
+    /// When the pin carries a meaningful non-numeric name (e.g. `"DIN"`, `"VSS"`, `"~{PL}"`),
+    /// name matching takes strict precedence so differing physical packages (such as SK6812MINI vs
+    /// SK6812MINI-E) never misclassify a named signal pin by pin number alone.
     pub fn matches(&self, pin_number: &str, pin_name: &str) -> bool {
         let pnum = pin_number.trim();
         let pname = pin_name.trim();
+        let has_meaningful_name = !pname.is_empty()
+            && pname != "~"
+            && !pname.eq_ignore_ascii_case(pnum)
+            && !pname.to_ascii_lowercase().starts_with("pin_");
+        if has_meaningful_name {
+            if self.pin_names.iter().any(|n| n.eq_ignore_ascii_case(pname)) {
+                return true;
+            }
+            // Only fall back to pin_number when this role has no pin names defined
+            // (e.g. generic passive pins or unnamed buffer gates).
+            return self.pin_names.is_empty()
+                && !pnum.is_empty()
+                && self
+                    .pin_numbers
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(pnum));
+        }
         self.pin_names
             .iter()
             .any(|n| !pname.is_empty() && n.eq_ignore_ascii_case(pname))
@@ -271,6 +304,7 @@ pub enum DriverPattern {
     AnalogMux,
     AddressableLedChain,
     SpiPwmLedDriver,
+    LevelShifterBuffer,
     I2cPeripheral,
     DirectLed,
     Passive,
@@ -914,6 +948,12 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             false,
         ));
     }
+    sr165_pins.push(pin_role(
+        PinRole::ShiftClockEnable,
+        &["~{CE}", "CE", "CLK_INH", "INH"],
+        &["15"],
+        false,
+    ));
 
     let mut sr595_pins = vec![
         pin_role(PinRole::ShiftSerialIn, &["SER", "DS"], &["14"], true),
@@ -997,6 +1037,8 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
         pin_role(PinRole::SpiMosi, &["SIN", "DIN", "MOSI"], &["4"], true),
         pin_role(PinRole::SpiSck, &["SCLK", "CLK", "SCK"], &["3"], true),
         pin_role(PinRole::SpiLatch, &["XLAT", "LAT", "CS"], &["30"], true),
+        pin_role(PinRole::PwmBlank, &["BLANK", "OE"], &["2"], false),
+        pin_role(PinRole::PwmIref, &["IREF"], &["31"], false),
         pin_role(PinRole::SpiCascadeOut, &["SOUT", "DOUT"], &["29"], false),
         pin_role(PinRole::PowerVdd, &["VCC", "V+"], &["32"], true),
         pin_role(PinRole::PowerVss, &["GND"], &["1"], true),
@@ -1184,6 +1226,108 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                     false,
                 ),
                 pin_role(PinRole::EncoderSw2, &["S2", "SW2"], &["S2", "5"], false),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::QuadratureEncoder,
+                ..Default::default()
+            },
+            mcu_pins: vec![],
+        },
+        // 2b. Illuminated RGB Rotary Encoder (e.g. Bourns PEL12T / PEC11R RGB)
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.input.rgb_encoder"),
+            name: "Illuminated RGB Encoder".to_owned(),
+            short_name: "RGB-ENC".to_owned(),
+            class: ComponentClass::ControlInput,
+            mounting: MountingPlane::FrontPanel,
+            description: "Quadrature rotary encoder with integrated push switch and RGB LED (e.g. Bourns PEL12T)."
+                .to_owned(),
+            footprint: Footprint {
+                width_mm: 18.0,
+                height_mm: 18.0,
+                outline: OutlineShape::Circle { diameter_mm: 18.0 },
+                primitives: vec![FootprintPrimitive::RotaryKnob {
+                    center_mm: Vec2Mm::ZERO,
+                    radius_mm: 7.5,
+                    has_pointer: false,
+                }],
+                led_emitters: vec![LedEmitterSpec {
+                    slot_id: "led".to_owned(),
+                    local_offset_mm: Vec2Mm::ZERO,
+                    radius_mm: 5.0,
+                    color_mode: LedColorMode::Rgb,
+                    fixed_color: None,
+                }],
+            },
+            capabilities: vec![
+                CapabilitySlot {
+                    id: "rotary".to_owned(),
+                    label: "Rotation".to_owned(),
+                    kind: CapabilityKind::RotaryEncoder {
+                        detents_per_rev: 24,
+                    },
+                    local_offset_mm: Vec2Mm::ZERO,
+                },
+                CapabilitySlot {
+                    id: "push".to_owned(),
+                    label: "Push Switch".to_owned(),
+                    kind: CapabilityKind::DigitalInput { momentary: true },
+                    local_offset_mm: Vec2Mm::ZERO,
+                },
+                CapabilitySlot {
+                    id: "led".to_owned(),
+                    label: "RGB Illumination".to_owned(),
+                    kind: CapabilityKind::LedOutput {
+                        color_mode: LedColorMode::Rgb,
+                        addressable: false,
+                    },
+                    local_offset_mm: Vec2Mm::ZERO,
+                },
+            ],
+            params: vec![
+                param_int(
+                    "steps_per_detent",
+                    "Steps / Detent",
+                    "Quadrature transitions per detent",
+                    None,
+                    1,
+                    4,
+                    4,
+                    Some("rotary"),
+                ),
+                param_bool(
+                    "invert_direction",
+                    "Invert Direction",
+                    "Swap CW/CCW direction",
+                    false,
+                    Some("rotary"),
+                ),
+            ],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["rgb_encoder".to_owned(), "illuminated_encoder".to_owned()],
+                lib_id_patterns: vec![
+                    "bourns_pel12".to_owned(),
+                    "pel12t".to_owned(),
+                    "rotaryencoder_switch_rgb".to_owned(),
+                    "pec11r_rgb".to_owned(),
+                ],
+                value_or_footprint_patterns: vec![
+                    "pel12t".to_owned(),
+                    "bourns pel12".to_owned(),
+                    "pec11r_rgb".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            pin_roles: vec![
+                pin_role(PinRole::EncoderA, &["A", "CLK"], &["6", "A"], true),
+                pin_role(PinRole::EncoderCommon, &["C", "GND"], &["7", "C"], true),
+                pin_role(PinRole::EncoderB, &["B", "DT"], &["8", "B"], true),
+                pin_role(PinRole::EncoderSw1, &["SW", "S1", "SW1"], &["3"], false),
+                pin_role(PinRole::EncoderSw2, &["S2", "SW2"], &[], false),
+                pin_role(PinRole::LedRed, &["R-", "R", "RED", "R_K"], &["1"], false),
+                pin_role(PinRole::LedGreen, &["G-", "G", "GREEN", "G_K"], &["2"], false),
+                pin_role(PinRole::LedBlue, &["B-", "BLUE", "B_K"], &["4"], false),
+                pin_role(PinRole::LedCommon, &["COM+", "COM", "CA", "CC", "V+"], &["5"], false),
             ],
             circuit_requirements: CircuitRequirements {
                 driver_pattern: DriverPattern::QuadratureEncoder,
@@ -1552,15 +1696,15 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 ref_prefixes: vec![],
             },
             pin_roles: vec![
-                pin_role(PinRole::LedDataIn, &["DIN", "DI", "DATA_IN"], &["4"], true),
+                pin_role(PinRole::LedDataIn, &["DIN", "DI", "DATA_IN"], &["3"], true),
                 pin_role(
                     PinRole::LedDataOut,
                     &["DOUT", "DO", "DATA_OUT"],
-                    &["2"],
+                    &["1"],
                     false,
                 ),
-                pin_role(PinRole::PowerVdd, &["VDD", "VCC"], &["1"], true),
-                pin_role(PinRole::PowerVss, &["VSS", "GND"], &["3"], true),
+                pin_role(PinRole::PowerVdd, &["VDD", "VCC"], &["4"], true),
+                pin_role(PinRole::PowerVss, &["VSS", "GND"], &["2"], true),
             ],
             circuit_requirements: CircuitRequirements {
                 driver_pattern: DriverPattern::AddressableLedChain,
@@ -2063,6 +2207,74 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             },
             mcu_pins: vec![],
         },
+        // 16. 74AHCT125 / 74HCT125 / 74LVC125 Quad Bus Buffer / Level Translator
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.buffer.74ahct125"),
+            name: "74AHCT125 Quad Bus Buffer / Level Shifter".to_owned(),
+            short_name: "74AHCT125".to_owned(),
+            class: ComponentClass::Expander,
+            mounting: MountingPlane::InternalPcb,
+            description: "Quad non-inverting 3-state bus buffer / 3.3V-to-5V logic level translator."
+                .to_owned(),
+            footprint: Footprint {
+                width_mm: 10.0,
+                height_mm: 16.0,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 0.8,
+                },
+                primitives: vec![FootprintPrimitive::IcPackage {
+                    center_mm: Vec2Mm::ZERO,
+                    width_mm: 8.5,
+                    height_mm: 14.0,
+                    pin_count: 14,
+                }],
+                led_emitters: vec![],
+            },
+            capabilities: vec![],
+            params: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["level_shifter".to_owned(), "74ahct125".to_owned(), "buffer".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:buffer_74ahct125".to_owned(),
+                    "74xx:74ahct125".to_owned(),
+                    "74xx:74hct125".to_owned(),
+                    "74xx:74lvc125".to_owned(),
+                    "74xx:74hc125".to_owned(),
+                    "74ahct1g125".to_owned(),
+                ],
+                value_or_footprint_patterns: vec![
+                    "74ahct125".to_owned(),
+                    "74hct125".to_owned(),
+                    "74lvc125".to_owned(),
+                    "74ahct1g125".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            pin_roles: vec![
+                pin_role(PinRole::BufferOe(0), &["1~{OE}", "1OE", "~{OE}1", "OE1"], &["1"], false),
+                pin_role(PinRole::BufferIn(0), &["1A", "A1", "IN1"], &["2"], false),
+                pin_role(PinRole::BufferOut(0), &["1Y", "Y1", "OUT1"], &["3"], false),
+                pin_role(PinRole::BufferOe(1), &["2~{OE}", "2OE", "~{OE}2", "OE2"], &["4"], false),
+                pin_role(PinRole::BufferIn(1), &["2A", "A2", "IN2"], &["5"], false),
+                pin_role(PinRole::BufferOut(1), &["2Y", "Y2", "OUT2"], &["6"], false),
+                pin_role(PinRole::BufferOe(2), &["3~{OE}", "3OE", "~{OE}3", "OE3"], &["10"], false),
+                pin_role(PinRole::BufferIn(2), &["3A", "A3", "IN3"], &["9"], false),
+                pin_role(PinRole::BufferOut(2), &["3Y", "Y3", "OUT3"], &["8"], false),
+                pin_role(PinRole::BufferOe(3), &["4~{OE}", "4OE", "~{OE}4", "OE4"], &["13"], false),
+                pin_role(PinRole::BufferIn(3), &["4A", "A4", "IN4"], &["12"], false),
+                pin_role(PinRole::BufferOut(3), &["4Y", "Y4", "OUT4"], &["11"], false),
+                pin_role(PinRole::PowerVdd, &["VCC", "VDD"], &["14"], true),
+                pin_role(PinRole::PowerVss, &["GND", "VSS"], &["7"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::LevelShifterBuffer,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((3.0, 5.5)),
+                protocol_label: Some("74AHCT125".to_owned()),
+                ..Default::default()
+            },
+            mcu_pins: vec![],
+        },
         // Support Passives
         passive_def(
             "somatic.passive.resistor",
@@ -2085,7 +2297,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             "Diode",
             "D",
             PassiveKind::Diode,
-            &["device:d", "device:d_small", "device:d_schottky"],
+            &["device:d", "device:d_small", "device:d_schottky", "diode:"],
             &[],
         ),
         passive_def(
@@ -2112,6 +2324,59 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             &["mechanical:mountinghole"],
             &["H"],
         ),
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.power.regulator"),
+            name: "DC Power Regulator".to_owned(),
+            short_name: "REG".to_owned(),
+            class: ComponentClass::SupportPassive,
+            mounting: MountingPlane::InternalPcb,
+            description: "Linear or switching DC voltage regulator (LDO / buck converter).".to_owned(),
+            footprint: Footprint {
+                width_mm: 10.0,
+                height_mm: 10.0,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 0.8,
+                },
+                primitives: vec![],
+                led_emitters: vec![],
+            },
+            capabilities: vec![CapabilitySlot {
+                id: "passive".to_owned(),
+                label: "Power Regulator".to_owned(),
+                kind: CapabilityKind::SupportPassive {
+                    passive_kind: PassiveKind::PowerRegulator,
+                },
+                local_offset_mm: Vec2Mm::ZERO,
+            }],
+            params: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["regulator".to_owned(), "ldo".to_owned(), "buck".to_owned()],
+                lib_id_patterns: vec![
+                    "regulator_linear:".to_owned(),
+                    "regulator_switching:".to_owned(),
+                    "recom_r78".to_owned(),
+                    "lm78".to_owned(),
+                    "ams1117".to_owned(),
+                    "lm1117".to_owned(),
+                    "ap2112".to_owned(),
+                ],
+                value_or_footprint_patterns: vec![
+                    "recom r78".to_owned(),
+                    "r-78".to_owned(),
+                    "r78k".to_owned(),
+                    "ams1117".to_owned(),
+                    "lm1117".to_owned(),
+                    "lm7805".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            pin_roles: vec![],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::Passive,
+                ..Default::default()
+            },
+            mcu_pins: vec![],
+        },
         // Virtual-Only Controls
         ComponentDefinition {
             id: DefinitionId::new("somatic.virtual.button"),

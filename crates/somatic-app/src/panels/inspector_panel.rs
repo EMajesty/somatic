@@ -179,7 +179,7 @@ fn show_multi_selection_inspector(app: &mut SomaticApp, ui: &mut Ui) {
     let elec_count = app
         .selected_components
         .iter()
-        .filter(|id| app.project.hardware.component(id).is_some())
+        .filter(|id| app.resolved.hardware.component(id).is_some())
         .count();
 
     ui.horizontal_wrapped(|ui| {
@@ -207,7 +207,10 @@ fn show_multi_selection_inspector(app: &mut SomaticApp, ui: &mut Ui) {
 
     ui.add_space(6.0);
     for id in app.selected_components.clone() {
-        let label = app.project.layout.resolve_label(&id, &app.project.hardware);
+        let label = app
+            .project
+            .layout
+            .resolve_label(&id, &app.resolved.hardware);
         ui.horizontal(|ui| {
             if ui.small_button(&label).clicked() {
                 app.selected_components = vec![id.clone()];
@@ -231,15 +234,18 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
     let Some(def) = app
         .project
         .layout
-        .resolve_definition(cid, &app.project.hardware, &app.registry)
+        .resolve_definition(cid, &app.resolved.hardware, &app.registry)
         .cloned()
     else {
         ui.label(RichText::new("Selected component no longer exists").color(ACCENT_AMBER));
         return;
     };
 
-    let imp_snap = app.project.hardware.component(cid).cloned();
-    let label = app.project.layout.resolve_label(cid, &app.project.hardware);
+    let imp_snap = app.resolved.hardware.component(cid).cloned();
+    let label = app
+        .project
+        .layout
+        .resolve_label(cid, &app.resolved.hardware);
 
     // Component Header & KiCad Provenance
     Frame::new()
@@ -311,8 +317,23 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
                             for d in hw_defs {
                                 if ui.selectable_label(cur_def == d.id, &d.name).clicked() {
                                     let new_id = d.id.clone();
+                                    let target_cid = cid.clone();
                                     app.apply_mutation("Override KiCad classification", |p| {
-                                        if let Some(c) = p.hardware.component_mut(cid) {
+                                        if let Some((inst_str, local_str)) =
+                                            target_cid.split_board_qualified()
+                                            && let Some(design_id) = p
+                                                .system
+                                                .instances
+                                                .iter()
+                                                .find(|i| i.id.0 == inst_str)
+                                                .map(|i| i.design_id.clone())
+                                            && let Some(design) = p.system.design_mut(&design_id)
+                                            && let Some(c) = design
+                                                .hardware
+                                                .components
+                                                .iter_mut()
+                                                .find(|c| c.id.0 == local_str)
+                                        {
                                             c.definition_override = Some(new_id);
                                         }
                                     });
@@ -356,7 +377,21 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
 
                 let before = app.project.clone();
                 let mut changed = false;
-                if let Some(comp) = app.project.hardware.component_mut(cid) {
+                if let Some((inst_str, local_str)) = cid.split_board_qualified()
+                    && let Some(design_id) = app
+                        .project
+                        .system
+                        .instances
+                        .iter()
+                        .find(|i| i.id.0 == inst_str)
+                        .map(|i| i.design_id.clone())
+                    && let Some(design) = app.project.system.design_mut(&design_id)
+                    && let Some(comp) = design
+                        .hardware
+                        .components
+                        .iter_mut()
+                        .find(|c| c.id.0 == local_str)
+                {
                     ui.horizontal(|ui| {
                         ui.label("Label");
                         changed |= ui.text_edit_singleline(&mut comp.display_name).changed();

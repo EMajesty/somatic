@@ -1,5 +1,5 @@
 use crate::geometry::Vec2Mm;
-use crate::ids::{ComponentId, DefinitionId};
+use crate::ids::{BoardInstanceId, ComponentId, DefinitionId, HarnessId};
 use crate::library::ShiftDirection;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -34,7 +34,14 @@ pub struct ImportedPin {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportedComponent {
     /// Stable identity anchored to `Somatic_Id` or full hierarchical KiCad UUID path.
+    /// In resolved multi-board hardware, this is board-qualified (`"<instance_id>::<local_id>"`).
     pub id: ComponentId,
+    /// Board instance owning this component in resolved multi-board hardware (`None` inside a `BoardDesign`).
+    #[serde(default)]
+    pub board_instance_id: Option<BoardInstanceId>,
+    /// Unqualified schematic reference inside its owning board design (e.g. `"SW1"`).
+    #[serde(default)]
+    pub local_reference: String,
     /// Full hierarchical KiCad UUID path (e.g. `"/sheet-uuid/sym-uuid"`), unique across repeated sheets.
     #[serde(default)]
     pub kicad_path: Option<String>,
@@ -79,6 +86,32 @@ pub struct NetNode {
     pub pin_name: String,
 }
 
+/// Distinguishes authoritative KiCad schematic connectivity from cross-board harness assignments.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NetProvenance {
+    /// Connectivity defined strictly within a single authoritative KiCad schematic.
+    #[default]
+    SchematicAuthoritative,
+    /// Connectivity formed by merging nets across one or more connector-to-connector harness links.
+    HarnessInterconnected {
+        harness_ids: Vec<HarnessId>,
+        all_verified: bool,
+    },
+}
+
+impl NetProvenance {
+    pub fn is_unverified_harness(&self) -> bool {
+        matches!(
+            self,
+            Self::HarnessInterconnected {
+                all_verified: false,
+                ..
+            }
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImportedNet {
     pub code: i32,
@@ -90,6 +123,8 @@ pub struct ImportedNet {
     /// Parsed nominal rail voltage in volts (e.g., `Some(3.3)` for `+3V3`, `Some(5.0)` for `+5V`).
     #[serde(default)]
     pub voltage_v: Option<f32>,
+    #[serde(default)]
+    pub provenance: NetProvenance,
     pub nodes: Vec<NetNode>,
 }
 
@@ -389,9 +424,13 @@ pub struct DerivedShiftChain {
     pub data_pin: String,
     pub clock_pin: String,
     pub latch_pin: String,
+    #[serde(default)]
+    pub series_resistor_refs: Vec<String>,
     pub chip_ids: Vec<ComponentId>,
     pub chip_refs: Vec<String>,
     pub bits: Vec<DerivedShiftBit>,
+    #[serde(default)]
+    pub via_unverified_harness: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -409,7 +448,13 @@ pub struct DerivedLedChain {
     pub mcu_ref: String,
     pub data_pin: String,
     pub series_resistor_ref: Option<String>,
+    #[serde(default)]
+    pub level_shifter_ref: Option<String>,
+    #[serde(default)]
+    pub external_tail_connector: Option<String>,
     pub pixels: Vec<DerivedLedPixel>,
+    #[serde(default)]
+    pub via_unverified_harness: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -418,6 +463,9 @@ pub struct DerivedPwmOutput {
     pub chip_ref: String,
     pub component_id: ComponentId,
     pub reference: String,
+    /// Optional color/pin channel label (e.g. `"R"`, `"G"`, `"B"` on RGB encoders).
+    #[serde(default)]
+    pub channel_label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -429,8 +477,14 @@ pub struct DerivedPwmLedDriver {
     pub data_pin: String,
     pub clock_pin: String,
     pub latch_pin: String,
+    #[serde(default)]
+    pub blank_pin: Option<String>,
+    #[serde(default)]
+    pub iref_resistor_ref: Option<String>,
     pub chip_refs: Vec<String>,
     pub outputs: Vec<DerivedPwmOutput>,
+    #[serde(default)]
+    pub via_unverified_harness: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

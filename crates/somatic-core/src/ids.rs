@@ -46,8 +46,26 @@ macro_rules! define_id {
 define_id!(ComponentId, "cmp");
 define_id!(CompositeId, "comp");
 define_id!(AssemblyId, "pcb");
+define_id!(BoardDesignId, "brd");
+define_id!(BoardInstanceId, "inst");
+define_id!(HarnessId, "hrn");
 define_id!(DefinitionId, "def");
 define_id!(GroupId, "grp");
 define_id!(LayerId, "lyr");
 define_id!(ModifierId, "mod");
 define_id!(EffectId, "fx");
+
+impl ComponentId {
+    /// Construct a board-instance-qualified stable `ComponentId` (`"<instance_id>::<local_id>"`).
+    ///
+    /// Preserves stability across schematic reimports even when multiple physical instances share
+    /// the same KiCad board design (and therefore identical local schematic UUIDs and references).
+    pub fn board_qualified(instance_id: &BoardInstanceId, local_id: &ComponentId) -> Self {
+        Self(format!("{}::{}", instance_id.0, local_id.0))
+    }
+
+    /// Split a board-qualified `ComponentId` into `(instance_id, local_id)`.
+    pub fn split_board_qualified(&self) -> Option<(&str, &str)> {
+        self.0.split_once("::")
+    }
+}

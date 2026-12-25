@@ -1,7 +1,7 @@
 use crate::sexpr::parse_sexpr;
 use somatic_core::{
-    AssemblyId, LineSegmentMm, MountingHole, PcbAssembly, PcbFootprintPlacement, Vec2Mm,
-    normalize_kicad_path,
+    AssemblyId, LineSegmentMm, MountingHole, PcbBoardTemplate, PcbFootprintPlacement, PcbLayer,
+    Vec2Mm, normalize_kicad_path,
 };
 use thiserror::Error;
 
@@ -13,26 +13,22 @@ pub enum PcbError {
     InvalidRoot,
 }
 
-#[derive(Clone, Debug)]
-pub struct ParsedPcb {
-    pub assembly: PcbAssembly,
-    pub footprints: Vec<PcbFootprintPlacement>,
-}
-
-/// Parse a real KiCad 7/8/9/10 `.kicad_pcb` file for board geometry (`Edge.Cuts`),
-/// mounting holes, and footprint coordinates/rotations/hierarchical UUID paths.
+/// Parse a real KiCad 7/8/9/10 `.kicad_pcb` file into a reusable `PcbBoardTemplate`:
+/// - `Edge.Cuts` outline geometry (`gr_line`, `gr_rect`, `gr_poly`, and rounded-corner `gr_arc`!)
+/// - Mounting holes (`MountingHole:*` / `np_thru_hole`)
+/// - Footprint coordinates, rotations, copper layer (`F.Cu`/`B.Cu`), and full hierarchical `(path ...)`
 pub fn parse_kicad_pcb(
     source_path: &str,
-    assembly_name: &str,
+    template_name: &str,
     content: &str,
-    surface_origin_mm: Vec2Mm,
-) -> Result<ParsedPcb, PcbError> {
+    local_offset_mm: Vec2Mm,
+) -> Result<PcbBoardTemplate, PcbError> {
     let root = parse_sexpr(content)?;
     if root.tag() != Some("kicad_pcb") {
         return Err(PcbError::InvalidRoot);
     }
 
-    // 1. Extract Edge.Cuts outline geometry
+    // 1. Extract Edge.Cuts outline geometry (lines, rects, polys, and 3-point arcs!)
     let mut raw_segments: Vec<LineSegmentMm> = Vec::new();
     for line in root.find_children("gr_line") {
         if is_edge_cuts(line)
@@ -44,6 +40,31 @@ pub fn parse_kicad_pcb(
                 start: Vec2Mm::new(x1, y1),
                 end: Vec2Mm::new(x2, y2),
             });
+        }
+    }
+    for arc in root.find_children("gr_arc") {
+        if is_edge_cuts(arc)
+            && let (Some(st), Some(mid), Some(en)) = (
+                arc.find_child("start"),
+                arc.find_child("mid"),
+                arc.find_child("end"),
+            )
+            && let (Some(x1), Some(y1), Some(xm), Some(ym), Some(x2), Some(y2)) = (
+                st.f32_arg(1),
+                st.f32_arg(2),
+                mid.f32_arg(1),
+                mid.f32_arg(2),
+                en.f32_arg(1),
+                en.f32_arg(2),
+            )
+        {
+            tessellate_arc(
+                Vec2Mm::new(x1, y1),
+                Vec2Mm::new(xm, ym),
+                Vec2Mm::new(x2, y2),
+                8,
+                &mut raw_segments,
+            );
         }
     }
     for rect in root.find_children("gr_rect") {
@@ -87,11 +108,22 @@ pub fn parse_kicad_pcb(
         kicad_path: Option<String>,
         pos: Vec2Mm,
         rot: f32,
+        layer: PcbLayer,
         drill_mm: Option<f32>,
     }
     let mut raw_fps: Vec<RawFootprint> = Vec::new();
     for fp in root.find_children("footprint") {
         let fp_lib = fp.str_arg(1).unwrap_or("").to_owned();
+        let layer = if fp
+            .find_child("layer")
+            .and_then(|l| l.str_arg(1))
+            .is_some_and(|l| l.eq_ignore_ascii_case("B.Cu"))
+        {
+            PcbLayer::Back
+        } else {
+            PcbLayer::Front
+        };
+
         let (x, y, rot) = fp
             .find_child("at")
             .map(|at| {
@@ -121,7 +153,7 @@ pub fn parse_kicad_pcb(
             .find_child("path")
             .and_then(|p| p.str_arg(1))
             .map(normalize_kicad_path)
-            .filter(|s| s != "/");
+            .filter(|s| !s.is_empty() && s != "/");
 
         let drill_mm = fp
             .find_children("pad")
@@ -135,6 +167,7 @@ pub fn parse_kicad_pcb(
             kicad_path,
             pos: Vec2Mm::new(x, y),
             rot,
+            layer,
             drill_mm,
         });
     }
@@ -187,6 +220,7 @@ pub fn parse_kicad_pcb(
         kicad_path,
         pos: abs_pos,
         rot,
+        layer,
         drill_mm,
     } in raw_fps
     {
@@ -213,30 +247,25 @@ pub fn parse_kicad_pcb(
             kicad_path,
             local_pos_mm: local_pos,
             local_rot_deg: rot,
+            layer,
         });
     }
 
-    let slug: String = assembly_name
+    let slug: String = template_name
         .to_lowercase()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
 
-    let assembly = PcbAssembly {
+    Ok(PcbBoardTemplate {
         id: AssemblyId::new(format!("pcb_{slug}")),
-        name: assembly_name.to_owned(),
+        name: template_name.to_owned(),
         source_path: source_path.to_owned(),
-        origin_mm: surface_origin_mm,
-        rotation_deg: 0.0,
+        local_offset_mm,
+        local_rotation_deg: 0.0,
         board_size_mm: board_size,
         outline_segments_mm: normalized_segments,
         mounting_holes,
-        visible: true,
-        locked: false,
-    };
-
-    Ok(ParsedPcb {
-        assembly,
         footprints,
     })
 }
@@ -245,4 +274,68 @@ fn is_edge_cuts(node: &crate::sexpr::SExpr) -> bool {
     node.find_child("layer")
         .and_then(|l| l.str_arg(1))
         .is_some_and(|l| l.eq_ignore_ascii_case("Edge.Cuts"))
+}
+
+/// Tessellate a KiCad 3-point circular arc `(start, mid, end)` into `steps` line segments.
+fn tessellate_arc(p1: Vec2Mm, pm: Vec2Mm, p2: Vec2Mm, steps: usize, out: &mut Vec<LineSegmentMm>) {
+    let ax = p1.x as f64;
+    let ay = p1.y as f64;
+    let bx = pm.x as f64;
+    let by = pm.y as f64;
+    let cx = p2.x as f64;
+    let cy = p2.y as f64;
+
+    let d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if d.abs() < 1e-6 {
+        // Collinear fallback
+        out.push(LineSegmentMm { start: p1, end: pm });
+        out.push(LineSegmentMm { start: pm, end: p2 });
+        return;
+    }
+
+    let a2 = ax * ax + ay * ay;
+    let b2 = bx * bx + by * by;
+    let c2 = cx * cx + cy * cy;
+    let ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
+    let uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+    let r = ((ax - ux).hypot(ay - uy)) as f32;
+
+    let a_start = (ay - uy).atan2(ax - ux);
+    let a_mid = (by - uy).atan2(bx - ux);
+    let a_end = (cy - uy).atan2(cx - ux);
+
+    let norm_pos = |ang: f64| -> f64 {
+        let mut x = ang % std::f64::consts::TAU;
+        if x < 0.0 {
+            x += std::f64::consts::TAU;
+        }
+        x
+    };
+
+    let ccw_end = norm_pos(a_end - a_start);
+    let ccw_mid = norm_pos(a_mid - a_start);
+    let sweep = if ccw_mid <= ccw_end {
+        ccw_end
+    } else {
+        ccw_end - std::f64::consts::TAU
+    };
+
+    let mut prev = p1;
+    for i in 1..=steps {
+        let frac = i as f64 / steps as f64;
+        let ang = a_start + sweep * frac;
+        let pt = if i == steps {
+            p2
+        } else {
+            Vec2Mm::new(
+                ux as f32 + r * ang.cos() as f32,
+                uy as f32 + r * ang.sin() as f32,
+            )
+        };
+        out.push(LineSegmentMm {
+            start: prev,
+            end: pt,
+        });
+        prev = pt;
+    }
 }

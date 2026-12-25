@@ -2,7 +2,7 @@ use crate::sexpr::{SExpr, parse_sexpr};
 use chrono::Utc;
 use somatic_core::{
     ComponentId, ComponentRegistry, ImportedComponent, ImportedHardware, ImportedNet, ImportedPin,
-    NetNode, SchematicSource, kicad_props, normalize_kicad_path,
+    NetNode, NetProvenance, SchematicSource, kicad_props, normalize_kicad_path,
 };
 use std::collections::BTreeMap;
 use thiserror::Error;
@@ -278,6 +278,8 @@ pub fn parse_kicad_netlist(
 
             components.push(ImportedComponent {
                 id: stable_id,
+                board_instance_id: None,
+                local_reference: reference.clone(),
                 kicad_uuid: leaf_uuid,
                 kicad_path,
                 unit_uuids,
@@ -378,6 +380,7 @@ pub fn parse_kicad_netlist(
                 is_power,
                 is_ground,
                 voltage_v,
+                provenance: NetProvenance::SchematicAuthoritative,
                 nodes,
             });
         }

@@ -71,7 +71,7 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 && let Some(hit_id) = hit_test_placement(app, cursor_mm)
                 && let Some(def) = app.project.layout.resolve_definition(
                     &hit_id,
-                    &app.project.hardware,
+                    &app.resolved.hardware,
                     &app.registry,
                 )
                 && let Some(slot) = def
@@ -151,7 +151,7 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         for pl in &placements_snap {
             if let Some(def) = app.project.layout.resolve_definition(
                 &pl.component_id,
-                &app.project.hardware,
+                &app.resolved.hardware,
                 &app.registry,
             ) && def.mounting == MountingPlane::InternalPcb
             {
@@ -163,7 +163,7 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
     for pl in &placements_snap {
         let Some(def) = app.project.layout.resolve_definition(
             &pl.component_id,
-            &app.project.hardware,
+            &app.resolved.hardware,
             &app.registry,
         ) else {
             continue;
@@ -273,10 +273,13 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         let (w_mm, h_mm) = app
             .project
             .layout
-            .resolve_definition(cid, &app.project.hardware, &app.registry)
+            .resolve_definition(cid, &app.resolved.hardware, &app.registry)
             .map(|d| (d.footprint.width_mm, d.footprint.height_mm))
             .unwrap_or((12.0, 12.0));
-        let label = app.project.layout.resolve_label(cid, &app.project.hardware);
+        let label = app
+            .project
+            .layout
+            .resolve_label(cid, &app.resolved.hardware);
         let center = to_screen(snapped, app.viewport.pan_mm, app.viewport.zoom_px_per_mm);
         let r = Rect::from_center_size(
             center,
@@ -407,8 +410,9 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
                     .on_hover_text(format!("Align {mode:?}"))
                     .clicked()
                 {
+                    let hw_snap = app.resolved.hardware.clone();
                     app.apply_mutation(format!("Align {mode:?}"), |p| {
-                        p.layout.align_components(&ids, mode, &p.hardware, &reg);
+                        p.layout.align_components(&ids, mode, &hw_snap, &reg);
                     });
                 }
             }
@@ -649,7 +653,7 @@ fn handle_canvas_interaction(
                             .layout
                             .component_bounds_mm(
                                 &p.component_id,
-                                &app.project.hardware,
+                                &app.resolved.hardware,
                                 &app.registry,
                             )
                             .is_some_and(|b| b.intersects(&sel_rect))
@@ -696,7 +700,7 @@ fn handle_simulate_interaction(
             if let Some(def) = app
                 .project
                 .layout
-                .resolve_definition(&hit_id, &app.project.hardware, &app.registry)
+                .resolve_definition(&hit_id, &app.resolved.hardware, &app.registry)
                 .cloned()
             {
                 if let Some(slot) = def
@@ -883,7 +887,7 @@ fn hit_test_placement(app: &SomaticApp, world_mm: Vec2Mm) -> Option<ComponentId>
     for pl in &app.project.layout.placements {
         let Some(def) = app.project.layout.resolve_definition(
             &pl.component_id,
-            &app.project.hardware,
+            &app.resolved.hardware,
             &app.registry,
         ) else {
             continue;
@@ -893,7 +897,7 @@ fn hit_test_placement(app: &SomaticApp, world_mm: Vec2Mm) -> Option<ComponentId>
         }
         if let Some(rect) = app.project.layout.component_bounds_mm(
             &pl.component_id,
-            &app.project.hardware,
+            &app.resolved.hardware,
             &app.registry,
         ) && rect.contains_point(world_mm)
         {
@@ -1030,55 +1034,65 @@ fn draw_pcb_assemblies(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
         )
     };
 
-    for asm in &app.project.layout.assemblies {
-        if !asm.visible {
+    for brd in app.project.system.rendered_boards() {
+        if !brd.visible {
             continue;
         }
-        let b = asm.bounds_mm();
-        let rect = Rect::from_min_max(to_px(b.min), to_px(b.max));
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(2),
-            Color32::from_rgba_unmultiplied(16, 56, 44, 48),
-        );
+        let rect = Rect::from_min_max(to_px(brd.bounds_mm.min), to_px(brd.bounds_mm.max));
+        let (fill, stroke_col) = if brd.enabled {
+            (
+                Color32::from_rgba_unmultiplied(16, 56, 44, 48),
+                Color32::from_rgba_unmultiplied(52, 211, 153, 165),
+            )
+        } else {
+            (
+                Color32::from_rgba_unmultiplied(40, 44, 52, 36),
+                Color32::from_rgba_unmultiplied(120, 130, 145, 110),
+            )
+        };
+        painter.rect_filled(rect, CornerRadius::same(2), fill);
 
-        if asm.outline_segments_mm.is_empty() {
+        if brd.outline_segments_world.is_empty() {
             painter.rect_stroke(
                 rect,
                 CornerRadius::same(2),
-                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 145)),
+                Stroke::new(1.2_f32, stroke_col),
                 egui::StrokeKind::Inside,
             );
         } else {
-            for seg in &asm.outline_segments_mm {
-                let a = to_px(asm.local_to_surface(seg.start));
-                let b = to_px(asm.local_to_surface(seg.end));
-                painter.line_segment(
-                    [a, b],
-                    Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 165)),
-                );
+            for seg in &brd.outline_segments_world {
+                let a = to_px(seg.start);
+                let b = to_px(seg.end);
+                painter.line_segment([a, b], Stroke::new(1.2_f32, stroke_col));
             }
         }
 
-        for hole in &asm.mounting_holes {
-            let c = to_px(asm.local_to_surface(hole.position_mm));
+        for hole in &brd.mounting_holes_world {
+            let c = to_px(hole.position_mm);
             let r = (hole.diameter_mm * 0.5 * zoom).max(1.8);
-            painter.circle_stroke(
-                c,
-                r,
-                Stroke::new(0.9_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 145)),
-            );
+            painter.circle_stroke(c, r, Stroke::new(0.9_f32, stroke_col));
         }
 
+        let orient_tag = if brd.orientation.is_flipped() {
+            format!(" · {}", brd.orientation.label())
+        } else {
+            String::new()
+        };
+        let rot_tag = if brd.rotation_deg.abs() > 0.1 {
+            format!(" · {:.0}°", brd.rotation_deg)
+        } else {
+            String::new()
+        };
+        let disabled_tag = if brd.enabled { "" } else { " [DISABLED]" };
         painter.text(
             Pos2::new(rect.min.x + 5.0, rect.max.y - 4.0),
             Align2::LEFT_BOTTOM,
             format!(
-                "PCB: {} ({:.0}×{:.0}mm)",
-                asm.name, asm.board_size_mm.x, asm.board_size_mm.y
+                "{} — {}{}{}{}",
+                brd.instance_name, brd.template_name, rot_tag, orient_tag, disabled_tag
             ),
             FontId::monospace(9.0),
-            Color32::from_rgba_unmultiplied(110, 231, 183, 165),
+            stroke_col,
         );
     }
 }
@@ -1138,7 +1152,7 @@ fn draw_group_overlays(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
             }
             if let Some(b) = app.project.layout.component_bounds_mm(
                 &pl.component_id,
-                &app.project.hardware,
+                &app.resolved.hardware,
                 &app.registry,
             ) {
                 min_x = min_x.min(b.min.x);
@@ -1206,7 +1220,7 @@ fn draw_placement(
     let label = app
         .project
         .layout
-        .resolve_label(&pl.component_id, &app.project.hardware);
+        .resolve_label(&pl.component_id, &app.resolved.hardware);
 
     let world_to_px = |local_mm: Vec2Mm| -> Pos2 {
         let w = pl.position_mm + local_mm.rotate_deg(pl.rotation_deg);

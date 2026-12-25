@@ -1,9 +1,10 @@
 use egui_dock::{DockState, NodeIndex};
 use somatic_core::{
-    ComponentId, ComponentRegistry, ControllerEngine, ControllerOutput, DerivedTopology,
-    EngineMidiEvent, HardwareEvent, History, LayerId, PcbImportPlan, SchematicReimportPlan,
-    SomaticProject, SpatialLedRuntimeState, ValidationReport, Vec2Mm, apply_pcb_import,
-    apply_schematic_reimport, validate_project,
+    BoardDesignId, BoardInstanceId, ComponentId, ComponentRegistry, ControllerEngine,
+    ControllerOutput, DerivedTopology, EngineMidiEvent, HardwareEvent, HarnessPinMapping, History,
+    LayerId, PcbImportPlan, ResolvedSystemHardware, SchematicReimportPlan, SomaticProject,
+    SpatialLedRuntimeState, ValidationReport, Vec2Mm, apply_pcb_import, apply_schematic_reimport,
+    validate_project,
 };
 use somatic_integrations::HardwareLearnSession;
 use somatic_kicad::{KicadCli, build_kicad_example_project};
@@ -118,9 +119,20 @@ impl Default for CanvasViewport {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct HarnessDraft {
+    pub name: String,
+    pub from_instance: Option<BoardInstanceId>,
+    pub from_connector: String,
+    pub to_instance: Option<BoardInstanceId>,
+    pub to_connector: String,
+    pub reversed: bool,
+}
+
 pub struct SomaticApp {
     pub project: SomaticProject,
     pub registry: ComponentRegistry,
+    pub resolved: ResolvedSystemHardware,
     pub derived: DerivedTopology,
     pub validation: ValidationReport,
     pub history: History<SomaticProject>,
@@ -132,6 +144,8 @@ pub struct SomaticApp {
     pub viewport: CanvasViewport,
 
     pub selected_components: Vec<ComponentId>,
+    pub selected_board_design: Option<BoardDesignId>,
+    pub harness_draft: HarnessDraft,
     pub engine: ControllerEngine,
     pub led_runtime: SpatialLedRuntimeState,
     pub selected_effect: Option<somatic_core::EffectId>,
@@ -170,9 +184,11 @@ impl SomaticApp {
     pub fn new() -> Self {
         let registry = ComponentRegistry::with_builtins();
         let project = build_kicad_example_project(&registry);
+        let resolved = project.resolve_hardware();
         let (derived, validation) = validate_project(&project, &registry);
         let default_layer = project.runtime.device_prefs.default_layer.clone();
         let selected_effect = project.runtime.effects.first().map(|e| e.id.clone());
+        let selected_board_design = project.system.designs.first().map(|d| d.id.clone());
 
         let mut engine = ControllerEngine::new(default_layer);
         // Seed continuous control visual defaults
@@ -182,12 +198,12 @@ impl SomaticApp {
             ("RV1", 0.42),
             ("RV2", 0.74),
         ] {
-            if let Some(c) = project.hardware.component_by_reference(ref_name) {
+            if let Some(c) = resolved.hardware.component_by_reference(ref_name) {
                 engine.control_values.insert(c.id.clone(), val);
             }
         }
 
-        let initial_sel = project
+        let initial_sel = resolved
             .hardware
             .component_by_reference("FSR1")
             .map(|c| vec![c.id.clone()])
@@ -198,6 +214,7 @@ impl SomaticApp {
         Self {
             project,
             registry,
+            resolved,
             derived,
             validation,
             history: History::new(100),
@@ -207,6 +224,11 @@ impl SomaticApp {
             workspace_mode: WorkspaceMode::Design,
             viewport: CanvasViewport::default(),
             selected_components: initial_sel,
+            selected_board_design,
+            harness_draft: HarnessDraft {
+                name: "Ribbon Cable".to_owned(),
+                ..Default::default()
+            },
             engine,
             led_runtime: SpatialLedRuntimeState::default(),
             selected_effect,
@@ -240,9 +262,17 @@ impl SomaticApp {
     }
 
     pub fn revalidate(&mut self) {
+        self.resolved = self.project.resolve_hardware();
         let (derived, report) = validate_project(&self.project, &self.registry);
         self.derived = derived;
         self.validation = report;
+        if self
+            .selected_board_design
+            .as_ref()
+            .is_none_or(|id| self.project.system.design(id).is_none())
+        {
+            self.selected_board_design = self.project.system.designs.first().map(|d| d.id.clone());
+        }
     }
 
     pub fn record_edit(&mut self, label: impl Into<String>, before: SomaticProject) {
@@ -302,19 +332,22 @@ impl SomaticApp {
         let added_n = plan.added.len();
         let updated_n = plan.updated.len();
         let removed_n = plan.removed.len();
+        let design_id = plan.target_design_id.clone();
+        let design_name = plan.design_name.clone();
         let before = self.project.clone();
-        apply_schematic_reimport(&mut self.project, plan);
+        apply_schematic_reimport(&mut self.project, plan, &self.registry);
+        self.selected_board_design = Some(design_id);
         self.record_edit(
-            format!("KiCad reimport (+{added_n} / ~{updated_n} / -{removed_n})"),
+            format!("KiCad reimport '{design_name}' (+{added_n} / ~{updated_n} / -{removed_n})"),
             before,
         );
         self.status_banner = Some(format!(
-            "Applied KiCad schematic import: +{added_n} added, {updated_n} updated, {removed_n} removed"
+            "Applied KiCad board '{design_name}': +{added_n} added, {updated_n} updated, {removed_n} removed"
         ));
     }
 
     pub fn commit_pcb_import(&mut self, plan: PcbImportPlan, overwrite_manual: bool) {
-        let name = plan.assembly.name.clone();
+        let name = plan.template.name.clone();
         let matched = plan.matched.len();
         let before = self.project.clone();
         apply_pcb_import(&mut self.project, plan, overwrite_manual);
@@ -324,8 +357,48 @@ impl SomaticApp {
         );
         self.viewport.fit_requested = true;
         self.status_banner = Some(format!(
-            "Applied PCB assembly '{name}' ({matched} matched footprints)"
+            "Applied PCB template '{name}' ({matched} matched footprints)"
         ));
+    }
+
+    pub fn add_harness_from_draft(&mut self) {
+        let (Some(fi), Some(ti)) = (
+            self.harness_draft.from_instance.clone(),
+            self.harness_draft.to_instance.clone(),
+        ) else {
+            return;
+        };
+        if self.harness_draft.from_connector.trim().is_empty()
+            || self.harness_draft.to_connector.trim().is_empty()
+        {
+            return;
+        }
+        let link = somatic_core::HarnessLink {
+            id: somatic_core::HarnessId::generate(),
+            name: if self.harness_draft.name.trim().is_empty() {
+                format!(
+                    "{}.{} <-> {}.{}",
+                    fi.0, self.harness_draft.from_connector, ti.0, self.harness_draft.to_connector
+                )
+            } else {
+                self.harness_draft.name.trim().to_owned()
+            },
+            from_instance: fi,
+            from_connector_ref: self.harness_draft.from_connector.trim().to_owned(),
+            to_instance: ti,
+            to_connector_ref: self.harness_draft.to_connector.trim().to_owned(),
+            pin_mapping: if self.harness_draft.reversed {
+                HarnessPinMapping::Reversed
+            } else {
+                HarnessPinMapping::Direct1To1
+            },
+            status: somatic_core::HarnessVerificationStatus::Provisional,
+            enabled: true,
+            notes: String::new(),
+        };
+        self.apply_mutation(format!("Add harness '{}'", link.name), |p| {
+            p.system.harness_links.push(link);
+        });
     }
 
     pub fn place_imported_at(&mut self, id: ComponentId, pos_mm: Vec2Mm) {
@@ -337,7 +410,7 @@ impl SomaticApp {
         let label = self
             .project
             .layout
-            .resolve_label(&id, &self.project.hardware);
+            .resolve_label(&id, &self.resolved.hardware);
         self.apply_mutation(format!("Place {label}"), |p| {
             p.layout.place_imported_component(id.clone(), snapped);
         });

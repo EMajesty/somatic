@@ -3,13 +3,14 @@ use crate::netlist::parse_kicad_netlist;
 use crate::pcb::parse_kicad_pcb;
 use chrono::Utc;
 use somatic_core::{
-    BehaviourConfig, BlendMode, CcMode, ColorStop, ComponentBinding, ComponentId,
-    ComponentRegistry, DeviceRuntimePrefs, EffectId, EffectTrigger, EnclosureSpec, FeedbackRule,
-    FeedbackSource, FeedbackTargetMode, GradientShape, LayerDefinition, LayerId, LayerSwitchMode,
-    MidiAction, ModifierDefinition, ModifierId, MountingHole, PROJECT_FORMAT_VERSION,
-    ProjectMetadata, RuntimeConfig, SomaticProject, SpatialEffectKind, SpatialLedEffect,
-    TriggerMode, Vec2Mm, Waveform, apply_pcb_import, apply_schematic_reimport, plan_pcb_import,
-    plan_schematic_reimport,
+    BehaviourConfig, BlendMode, BoardDesignId, BoardInstance, BoardInstanceId, BoardOrientation,
+    CcMode, ColorStop, ComponentBinding, ComponentId, ComponentRegistry, DeviceRuntimePrefs,
+    EffectId, EffectTrigger, EnclosureSpec, FeedbackRule, FeedbackSource, FeedbackTargetMode,
+    GradientShape, HarnessId, HarnessLink, HarnessPinMapping, HarnessVerificationStatus,
+    LayerDefinition, LayerId, LayerSwitchMode, MidiAction, ModifierDefinition, ModifierId,
+    MountingHole, PROJECT_FORMAT_VERSION, ProjectMetadata, RuntimeConfig, SomaticProject,
+    SpatialEffectKind, SpatialLedEffect, TriggerMode, Vec2Mm, Waveform, apply_pcb_import,
+    apply_schematic_reimport, plan_pcb_import, plan_schematic_reimport,
 };
 use std::collections::BTreeMap;
 
@@ -92,48 +93,57 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
         ],
     };
 
-    // Apply schematic import (automatically builds per-sheet metadata composites!)
-    let sch_plan = plan_schematic_reimport(&project, hw, registry);
+    // Apply schematic import into BoardDesign `brd_somatic_m1` (auto-builds per-sheet composites!)
+    let design_id = BoardDesignId::new("brd_somatic_m1");
+    let sch_plan = plan_schematic_reimport(&project, design_id.clone(), "Somatic M1", hw, registry);
     assert!(
         !sch_plan.has_blocking_conflicts(),
         "Somatic M1 schematic must have zero reimport conflicts"
     );
-    apply_schematic_reimport(&mut project, sch_plan);
+    apply_schematic_reimport(&mut project, sch_plan, registry);
 
-    // Import PCB Assembly 1 (Main Control Board at 10, 10 mm)
+    let inst_id = BoardInstanceId::new("inst_somatic_m1");
+    project.transform_board_instance(
+        &inst_id,
+        Vec2Mm::new(10.0, 10.0),
+        0.0,
+        BoardOrientation::TopUp,
+    );
+
+    // Import PCB Template 1 (Main Control Board at local offset 0, 0 mm)
     let main_pcb = parse_kicad_pcb(
         "examples/kicad/somatic-m1/somatic-m1.kicad_pcb",
         "Main Control PCB",
         EXAMPLE_MAIN_PCB_SRC,
-        Vec2Mm::new(10.0, 10.0),
+        Vec2Mm::ZERO,
     )
     .expect("parse main KiCad PCB");
-    let pcb1_plan = plan_pcb_import(&project, main_pcb.assembly, &main_pcb.footprints, registry);
+    let pcb1_plan = plan_pcb_import(&project, &design_id, main_pcb, registry);
     assert!(
         pcb1_plan.ambiguous_matches.is_empty() && pcb1_plan.duplicate_footprints.is_empty(),
         "Main PCB footprint matching must be unambiguous"
     );
     apply_pcb_import(&mut project, pcb1_plan, true);
 
-    // Import PCB Assembly 2 (Analog Fader Wing at 186, 10 mm)
+    // Import PCB Template 2 (Analog Fader Wing at local offset 176, 0 mm -> world 186, 10 mm)
     let wing_pcb = parse_kicad_pcb(
         "examples/kicad/somatic-m1/somatic-m1-fader-wing.kicad_pcb",
         "Analog Fader Wing PCB",
         EXAMPLE_WING_PCB_SRC,
-        Vec2Mm::new(186.0, 10.0),
+        Vec2Mm::new(176.0, 0.0),
     )
     .expect("parse wing KiCad PCB");
-    let pcb2_plan = plan_pcb_import(&project, wing_pcb.assembly, &wing_pcb.footprints, registry);
+    let pcb2_plan = plan_pcb_import(&project, &design_id, wing_pcb, registry);
     assert!(
         pcb2_plan.ambiguous_matches.is_empty() && pcb2_plan.duplicate_footprints.is_empty(),
         "Wing PCB footprint matching must be unambiguous"
     );
     apply_pcb_import(&mut project, pcb2_plan, true);
 
-    // Helper to look up stable ComponentId by KiCad Reference
+    // Helper to look up board-qualified stable ComponentId by KiCad Reference
+    let resolved_hw = project.resolve_hardware().hardware;
     let id_of = |reference: &str| -> ComponentId {
-        project
-            .hardware
+        resolved_hw
             .component_by_reference(reference)
             .map(|c| c.id.clone())
             .unwrap_or_else(|| panic!("expected reference {reference} in Somatic M1"))
@@ -483,6 +493,311 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
             preferred_midi_out: None,
             global_brightness: 0.9,
             bpm: 124.0,
+            default_layer: layer_main,
+        },
+    };
+
+    project
+}
+
+pub const MODULAR_BRAIN_NET: &str =
+    include_str!("../../../examples/kicad/somatic-modular/brain/brain.net");
+pub const MODULAR_BRAIN_PCB: &str =
+    include_str!("../../../examples/kicad/somatic-modular/brain/brain.kicad_pcb");
+pub const MODULAR_BRAIN_ERC: &str =
+    include_str!("../../../examples/kicad/somatic-modular/brain/brain.erc.json");
+
+pub const MODULAR_STRIP_NET: &str =
+    include_str!("../../../examples/kicad/somatic-modular/button-strip/button-strip.net");
+pub const MODULAR_STRIP_PCB: &str =
+    include_str!("../../../examples/kicad/somatic-modular/button-strip/button-strip.kicad_pcb");
+pub const MODULAR_STRIP_ERC: &str =
+    include_str!("../../../examples/kicad/somatic-modular/button-strip/button-strip.erc.json");
+
+pub const MODULAR_ENC_NET: &str =
+    include_str!("../../../examples/kicad/somatic-modular/encoder-wing/encoder-wing.net");
+pub const MODULAR_ENC_PCB: &str =
+    include_str!("../../../examples/kicad/somatic-modular/encoder-wing/encoder-wing.kicad_pcb");
+pub const MODULAR_ENC_ERC: &str =
+    include_str!("../../../examples/kicad/somatic-modular/encoder-wing/encoder-wing.erc.json");
+
+/// Build the reference **Somatic Modular** multi-board controller project:
+/// - 3 independent KiCad board designs (`brain`, `button-strip`, `encoder-wing`)
+/// - 4 physical board instances (including 2× repeated `button-strip` with independent positions & rotation!)
+/// - 3 explicit connector-to-connector ribbon-cable harness assignments (`MOD1`, `MOD2`, `ENC`)
+/// - Demonstrates shared `SCAN_CLK`/`SCAN_LOAD` via 33Ω damping resistors, 3 independent `74HC165`
+///   return chains, `74AHCT125` 3.3V→5V level translation + cascaded 8-pixel `SK6812` RGB chain
+///   across boards, and `TLC5947` shared-clock PWM LED driver with `BLANK` & `IREF`.
+pub fn build_modular_example_project(registry: &ComponentRegistry) -> SomaticProject {
+    let now = Utc::now();
+    let w = 220.0;
+    let h = 148.0;
+    let mut project = SomaticProject {
+        format_version: PROJECT_FORMAT_VERSION.to_owned(),
+        metadata: ProjectMetadata {
+            name: "Somatic Modular — Multi-Board RP2040 Surface".to_owned(),
+            author: "Somatic Reference Design (somati.cc)".to_owned(),
+            description: "Modular multi-board controller demonstrating 3 independent KiCad board designs, repeated physical instances of button-strip, explicit connector-to-connector harness links, 74AHCT125 3.3V->5V RGB level translation, independent 74HC165 shift-register returns, cascaded cross-board SK6812 LEDs, and TLC5947 PWM ring outputs.".to_owned(),
+            created_at: now,
+            updated_at: now,
+            tags: vec![
+                "kicad".to_owned(),
+                "modular".to_owned(),
+                "multi-board".to_owned(),
+                "harness".to_owned(),
+                "74ahct125".to_owned(),
+                "tlc5947".to_owned(),
+            ],
+        },
+        ..Default::default()
+    };
+    project.layout.enclosure = EnclosureSpec {
+        width_mm: w,
+        height_mm: h,
+        corner_radius_mm: 5.0,
+        material: "Anodized 6061 Aluminum (2.0mm)".to_owned(),
+        mounting_holes: vec![
+            MountingHole {
+                label: "M3-TL".to_owned(),
+                position_mm: Vec2Mm::new(6.0, 6.0),
+                diameter_mm: 3.2,
+            },
+            MountingHole {
+                label: "M3-TR".to_owned(),
+                position_mm: Vec2Mm::new(w - 6.0, 6.0),
+                diameter_mm: 3.2,
+            },
+            MountingHole {
+                label: "M3-BL".to_owned(),
+                position_mm: Vec2Mm::new(6.0, h - 6.0),
+                diameter_mm: 3.2,
+            },
+            MountingHole {
+                label: "M3-BR".to_owned(),
+                position_mm: Vec2Mm::new(w - 6.0, h - 6.0),
+                diameter_mm: 3.2,
+            },
+        ],
+    };
+
+    // 1. Import 3 independent KiCad board designs + their rounded-corner PCBs
+    let board_specs = [
+        (
+            "brd_brain",
+            "brain",
+            "examples/kicad/somatic-modular/brain/brain.kicad_sch",
+            MODULAR_BRAIN_NET,
+            MODULAR_BRAIN_ERC,
+            "examples/kicad/somatic-modular/brain/brain.kicad_pcb",
+            MODULAR_BRAIN_PCB,
+            Vec2Mm::new(14.0, 14.0),
+            0.0_f32,
+            BoardOrientation::TopUp,
+        ),
+        (
+            "brd_button_strip",
+            "row-a",
+            "examples/kicad/somatic-modular/button-strip/button-strip.kicad_sch",
+            MODULAR_STRIP_NET,
+            MODULAR_STRIP_ERC,
+            "examples/kicad/somatic-modular/button-strip/button-strip.kicad_pcb",
+            MODULAR_STRIP_PCB,
+            Vec2Mm::new(14.0, 92.0),
+            0.0_f32,
+            BoardOrientation::TopUp,
+        ),
+        (
+            "brd_encoder_wing",
+            "enc-wing",
+            "examples/kicad/somatic-modular/encoder-wing/encoder-wing.kicad_sch",
+            MODULAR_ENC_NET,
+            MODULAR_ENC_ERC,
+            "examples/kicad/somatic-modular/encoder-wing/encoder-wing.kicad_pcb",
+            MODULAR_ENC_PCB,
+            Vec2Mm::new(124.0, 18.0),
+            0.0_f32,
+            BoardOrientation::TopUp,
+        ),
+    ];
+
+    for (did_s, dname, sch_p, net_src, erc_src, pcb_p, pcb_src, origin, rot, orient) in board_specs
+    {
+        let mut hw = parse_kicad_netlist(sch_p, "kicad-cli sch export netlist", net_src, registry)
+            .expect("parse modular board netlist");
+        hw.erc_report = parse_kicad_erc_json(erc_src).ok();
+        let did = BoardDesignId::new(did_s);
+        let plan = plan_schematic_reimport(&project, did.clone(), dname, hw, registry);
+        assert!(!plan.has_blocking_conflicts());
+        apply_schematic_reimport(&mut project, plan, registry);
+
+        let inst_id = somatic_core::default_instance_id_for_design(&did);
+        project.transform_board_instance(&inst_id, origin, rot, orient);
+
+        let tpl = parse_kicad_pcb(pcb_p, dname, pcb_src, Vec2Mm::ZERO).expect("parse modular PCB");
+        let pplan = plan_pcb_import(&project, &did, tpl, registry);
+        apply_pcb_import(&mut project, pplan, true);
+    }
+
+    // 2. Add a SECOND repeated physical instance of `brd_button_strip` (placed beside row-a, rotated 0°)
+    assert!(project.add_board_instance(
+        BoardInstance {
+            id: BoardInstanceId::new("inst_button_strip_b"),
+            name: "row-b".to_owned(),
+            design_id: BoardDesignId::new("brd_button_strip"),
+            enabled: true,
+            origin_mm: Vec2Mm::new(114.0, 92.0),
+            rotation_deg: 0.0,
+            orientation: BoardOrientation::TopUp,
+            visible: true,
+            locked: false,
+        },
+        registry,
+    ));
+
+    // 3. Explicit connector-to-connector harness links (brain.J1 -> row-a.J1, brain.J2 -> row-b.J1, brain.J3 -> enc-wing.J1)
+    for (id, name, fi, fc, ti, tc, status) in [
+        (
+            "hrn_mod1",
+            "MOD1 Ribbon (Row A)",
+            "inst_brain",
+            "J1",
+            "inst_button_strip",
+            "J1",
+            HarnessVerificationStatus::Verified,
+        ),
+        (
+            "hrn_mod2",
+            "MOD2 Ribbon (Row B)",
+            "inst_brain",
+            "J2",
+            "inst_button_strip_b",
+            "J1",
+            HarnessVerificationStatus::Verified,
+        ),
+        (
+            "hrn_enc",
+            "ENC Ribbon (Encoder Wing)",
+            "inst_brain",
+            "J3",
+            "inst_encoder_wing",
+            "J1",
+            HarnessVerificationStatus::Verified,
+        ),
+    ] {
+        project.system.harness_links.push(HarnessLink {
+            id: HarnessId::new(id),
+            name: name.to_owned(),
+            from_instance: BoardInstanceId::new(fi),
+            from_connector_ref: fc.to_owned(),
+            to_instance: BoardInstanceId::new(ti),
+            to_connector_ref: tc.to_owned(),
+            pin_mapping: HarnessPinMapping::Direct1To1,
+            status,
+            enabled: true,
+            notes: "10-pin 2x5 IDC 1:1 ribbon cable".to_owned(),
+        });
+    }
+
+    // 4. MIDI Behaviour across repeated instances & encoder wing
+    let resolved_hw = project.resolve_hardware().hardware;
+    let id_of = |qref: &str| -> ComponentId {
+        resolved_hw
+            .component_by_reference(qref)
+            .map(|c| c.id.clone())
+            .unwrap_or_else(|| panic!("expected {qref} in Somatic Modular"))
+    };
+    let layer_main = LayerId::new("layer_main");
+    let mut behaviour = BehaviourConfig {
+        layers: vec![LayerDefinition {
+            id: layer_main.clone(),
+            name: "Main".to_owned(),
+            color: [56, 189, 248],
+            description: "Modular performance layer".to_owned(),
+        }],
+        modifiers: vec![],
+        bindings: vec![],
+        param_overrides: BTreeMap::new(),
+    };
+    for (idx, qref) in [
+        "row-a.SW1",
+        "row-a.SW2",
+        "row-a.SW3",
+        "row-a.SW4",
+        "row-b.SW1",
+        "row-b.SW2",
+        "row-b.SW3",
+        "row-b.SW4",
+    ]
+    .iter()
+    .enumerate()
+    {
+        behaviour.upsert_binding(ComponentBinding {
+            component_id: id_of(qref),
+            slot_id: "switch".to_owned(),
+            layer_id: layer_main.clone(),
+            modifier_id: None,
+            action: MidiAction::Note {
+                channel: 1,
+                note: 60 + idx as u8,
+                velocity: 112,
+                mode: TriggerMode::Momentary,
+            },
+            feedback: None,
+        });
+    }
+    for (idx, qref) in ["enc-wing.ENC1", "enc-wing.ENC2"].iter().enumerate() {
+        behaviour.upsert_binding(ComponentBinding {
+            component_id: id_of(qref),
+            slot_id: "rotary".to_owned(),
+            layer_id: layer_main.clone(),
+            modifier_id: None,
+            action: MidiAction::ControlChange {
+                channel: 1,
+                cc: 16 + idx as u8,
+                min: 0,
+                max: 127,
+                mode: CcMode::RelativeTwosComp,
+            },
+            feedback: None,
+        });
+    }
+    project.behaviour = behaviour;
+
+    project.runtime = RuntimeConfig {
+        effects: vec![SpatialLedEffect {
+            id: EffectId::new("fx_modular_wave"),
+            name: "Cross-Board RGB Wave".to_owned(),
+            enabled: true,
+            kind: SpatialEffectKind::DirectionalWave {
+                angle_deg: 0.0,
+                wavelength_mm: 180.0,
+                speed_mm_per_sec: 60.0,
+                waveform: Waveform::Sine,
+            },
+            palette: vec![
+                ColorStop {
+                    position: 0.0,
+                    color: [10, 40, 120],
+                },
+                ColorStop {
+                    position: 0.5,
+                    color: [0, 210, 255],
+                },
+                ColorStop {
+                    position: 1.0,
+                    color: [255, 110, 50],
+                },
+            ],
+            blend_mode: BlendMode::Alpha,
+            opacity: 0.9,
+            target_group: None,
+            trigger: EffectTrigger::Continuous,
+        }],
+        device_prefs: DeviceRuntimePrefs {
+            preferred_midi_in: None,
+            preferred_midi_out: None,
+            global_brightness: 0.9,
+            bpm: 120.0,
             default_layer: layer_main,
         },
     };

@@ -25,6 +25,14 @@ type BusGroupEntry = (
     Vec<DerivedBusDevice>,
 );
 
+#[derive(Clone, Debug)]
+struct TracedMcuSignal {
+    mcu: McuNetEntry,
+    series_resistor: Option<String>,
+    level_shifter: Option<(String, Option<f32>)>,
+    via_unverified_harness: bool,
+}
+
 /// Data-driven circuit derivation engine.
 ///
 /// Uses `ComponentRegistry` (`pin_roles` & `circuit_requirements`) as the single source of truth
@@ -44,6 +52,8 @@ pub fn derive_topology(
     let mut mcu_components: Vec<&ImportedComponent> = Vec::new();
     let mut resistors: BTreeSet<ComponentId> = BTreeSet::new();
     let mut diodes: BTreeSet<ComponentId> = BTreeSet::new();
+    let mut connectors: BTreeSet<ComponentId> = BTreeSet::new();
+    let mut buffers: Vec<(&ImportedComponent, &ComponentDefinition)> = Vec::new();
 
     for comp in &hardware.components {
         let def = registry
@@ -53,12 +63,16 @@ pub fn derive_topology(
             defs.insert(comp.id.clone(), d);
             match d.circuit_requirements.driver_pattern {
                 DriverPattern::McuHost => mcu_components.push(comp),
+                DriverPattern::LevelShifterBuffer => buffers.push((comp, d)),
                 DriverPattern::Passive => match d.passive_kind() {
                     Some(PassiveKind::Resistor) => {
                         resistors.insert(comp.id.clone());
                     }
                     Some(PassiveKind::Diode) => {
                         diodes.insert(comp.id.clone());
+                    }
+                    Some(PassiveKind::Connector) => {
+                        connectors.insert(comp.id.clone());
                     }
                     _ => {}
                 },
@@ -139,22 +153,131 @@ pub fn derive_topology(
         }
     }
 
-    // Helper: trace a net directly or across a 2-pin series resistor to an MCU GPIO
-    let trace_to_mcu = |start_net: &ImportedNet| -> Option<(McuNetEntry, Option<String>)> {
-        if let Some(entry) = mcu_net_map.get(&start_net.name) {
-            return Some((entry.clone(), None));
+    // Validate enabled/disabled channels on voltage-level translator / bus buffer ICs
+    // Build reverse map: output_net_name -> (input_net, buf_ref, vdd_voltage, oe_valid)
+    let mut buffer_out_to_in: BTreeMap<
+        String,
+        (&ImportedNet, String, Option<f32>, bool, ComponentId),
+    > = BTreeMap::new();
+    for &(buf, bdef) in &buffers {
+        let vdd_v =
+            find_role_net(hardware, buf, bdef, PinRole::PowerVdd).and_then(|(n, _)| n.voltage_v);
+        for ch in 0..4u8 {
+            let Some((out_net, _)) = find_role_net(hardware, buf, bdef, PinRole::BufferOut(ch))
+            else {
+                continue;
+            };
+            let Some((in_net, _)) = find_role_net(hardware, buf, bdef, PinRole::BufferIn(ch))
+            else {
+                continue;
+            };
+            let oe_net = find_role_net(hardware, buf, bdef, PinRole::BufferOe(ch)).map(|(n, _)| n);
+            let oe_enabled =
+                oe_net.is_some_and(|n| n.is_ground || mcu_net_map.contains_key(&n.name));
+            if !oe_enabled {
+                topo.issues.push(CircuitIssue {
+                    code: "HW084".to_owned(),
+                    severity: CircuitIssueSeverity::Error,
+                    message: format!(
+                        "Buffer / level shifter '{}' channel {} active-low /OE is disabled or floating",
+                        buf.reference,
+                        ch + 1
+                    ),
+                    hint: Some("Tie /OE to GND (or an MCU enable GPIO) to enable the level shifter output.".to_owned()),
+                    component_ids: vec![buf.id.clone()],
+                    net_name: oe_net.map(|n| n.name.clone()),
+                });
+            }
+            buffer_out_to_in.insert(
+                out_net.name.clone(),
+                (
+                    in_net,
+                    buf.reference.clone(),
+                    vdd_v,
+                    oe_enabled,
+                    buf.id.clone(),
+                ),
+            );
         }
-        for node in &start_net.nodes {
-            if resistors.contains(&node.component_id) {
-                for (other_net, other_node) in hardware.nets_for_component(&node.component_id) {
-                    if other_node.pin_number != node.pin_number
-                        && !other_net.is_power
-                        && !other_net.is_ground
-                        && let Some(entry) = mcu_net_map.get(&other_net.name)
-                    {
-                        return Some((entry.clone(), Some(node.reference.clone())));
+    }
+
+    struct TraceState<'a> {
+        net: &'a ImportedNet,
+        series_resistor: Option<String>,
+        level_shifter: Option<(String, Option<f32>)>,
+        via_unverified_harness: bool,
+        depth: u8,
+    }
+
+    // Generalized BFS tracer: traces a signal net directly, across 2-pin series damping/protection
+    // resistors (e.g. 33Ω SCAN_CLK/SCAN_LOAD, 220Ω RGB_DIN), and/or backwards through enabled
+    // voltage-level translators / bus buffers (e.g. 74AHCT125) to an MCU GPIO!
+    let trace_to_mcu = |start_net: &ImportedNet| -> Option<TracedMcuSignal> {
+        let mut queue: std::collections::VecDeque<TraceState<'_>> =
+            std::collections::VecDeque::new();
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        seen.insert(start_net.name.as_str());
+        queue.push_back(TraceState {
+            net: start_net,
+            series_resistor: None,
+            level_shifter: None,
+            via_unverified_harness: start_net.provenance.is_unverified_harness(),
+            depth: 0,
+        });
+
+        while let Some(state) = queue.pop_front() {
+            let cur_net = state.net;
+            let series_r = state.series_resistor;
+            let shifter = state.level_shifter;
+            let unverified = state.via_unverified_harness;
+            let depth = state.depth;
+            if let Some(entry) = mcu_net_map.get(&cur_net.name) {
+                return Some(TracedMcuSignal {
+                    mcu: entry.clone(),
+                    series_resistor: series_r,
+                    level_shifter: shifter,
+                    via_unverified_harness: unverified,
+                });
+            }
+            if depth >= 4 {
+                continue;
+            }
+            // Traverse across 2-pin series resistors
+            for node in &cur_net.nodes {
+                if resistors.contains(&node.component_id) {
+                    for (other_net, other_node) in hardware.nets_for_component(&node.component_id) {
+                        if other_node.pin_number != node.pin_number
+                            && !other_net.is_power
+                            && !other_net.is_ground
+                            && seen.insert(other_net.name.as_str())
+                        {
+                            queue.push_back(TraceState {
+                                net: other_net,
+                                series_resistor: series_r
+                                    .clone()
+                                    .or_else(|| Some(node.reference.clone())),
+                                level_shifter: shifter.clone(),
+                                via_unverified_harness: unverified
+                                    || other_net.provenance.is_unverified_harness(),
+                                depth: depth + 1,
+                            });
+                        }
                     }
                 }
+            }
+            // Traverse backwards through enabled buffer / level-shifter channels (Y -> A)
+            if let Some((in_net, buf_ref, vdd_v, oe_enabled, _)) =
+                buffer_out_to_in.get(&cur_net.name)
+                && *oe_enabled
+                && seen.insert(in_net.name.as_str())
+            {
+                queue.push_back(TraceState {
+                    net: in_net,
+                    series_resistor: series_r.clone(),
+                    level_shifter: shifter.clone().or_else(|| Some((buf_ref.clone(), *vdd_v))),
+                    via_unverified_harness: unverified || in_net.provenance.is_unverified_harness(),
+                    depth: depth + 1,
+                });
             }
         }
         None
@@ -190,7 +313,9 @@ pub fn derive_topology(
     derive_shift_in_chains(
         hardware,
         &defs,
-        &mcu_net_map,
+        &resistors,
+        &connectors,
+        &trace_to_mcu,
         &mut mcu_pin_roles,
         &mut sr_in_net_map,
         &mut topo,
@@ -200,7 +325,7 @@ pub fn derive_topology(
     derive_shift_out_chains(
         hardware,
         &defs,
-        &mcu_net_map,
+        &trace_to_mcu,
         &mut mcu_pin_roles,
         &mut sr_out_net_map,
         &mut topo,
@@ -220,7 +345,8 @@ pub fn derive_topology(
     derive_spi_pwm_led_drivers(
         hardware,
         &defs,
-        &mcu_net_map,
+        &resistors,
+        &trace_to_mcu,
         &mut mcu_pin_roles,
         &mut pwm_out_net_map,
         &mut topo,
@@ -229,6 +355,7 @@ pub fn derive_topology(
     derive_addressable_led_chains(
         hardware,
         &defs,
+        &connectors,
         &trace_to_mcu,
         &mut mcu_pin_roles,
         &mut topo,
@@ -266,6 +393,7 @@ pub fn derive_topology(
                     derive_button(
                         comp,
                         hardware,
+                        &resistors,
                         &trace_to_mcu,
                         &detect_pull_resistor,
                         &sr_in_net_map,
@@ -279,6 +407,7 @@ pub fn derive_topology(
                     comp,
                     def,
                     hardware,
+                    &resistors,
                     &trace_to_mcu,
                     &sr_in_net_map,
                     &mut mcu_pin_roles,
@@ -488,10 +617,13 @@ fn validate_required_pins_and_power(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn derive_shift_in_chains(
     hardware: &ImportedHardware,
     defs: &BTreeMap<ComponentId, &ComponentDefinition>,
-    mcu_net_map: &BTreeMap<String, McuNetEntry>,
+    resistors: &BTreeSet<ComponentId>,
+    connectors: &BTreeSet<ComponentId>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     mcu_pin_roles: &mut McuPinRoles,
     sr_net_to_signal: &mut BTreeMap<String, DerivedSignalSource>,
     topo: &mut DerivedTopology,
@@ -516,15 +648,17 @@ fn derive_shift_in_chains(
         let Some((qh_net, _)) = find_role_net(hardware, chip, def, PinRole::ShiftSerialOut) else {
             continue;
         };
-        let Some((mcu_id, mcu_ref, data_spec, _)) = mcu_net_map.get(&qh_net.name) else {
+        let Some(data_traced) = trace_to_mcu(qh_net) else {
             continue;
         };
-        let clk = find_role_net(hardware, chip, def, PinRole::ShiftClock)
-            .and_then(|(n, _)| mcu_net_map.get(&n.name));
-        let latch = find_role_net(hardware, chip, def, PinRole::ShiftLatch)
-            .and_then(|(n, _)| mcu_net_map.get(&n.name));
+        let (mcu_id, mcu_ref, data_spec, _) = data_traced.mcu;
 
-        let (Some((_, _, clk_pin, _)), Some((_, _, latch_pin, _))) = (clk, latch) else {
+        let clk_traced = find_role_net(hardware, chip, def, PinRole::ShiftClock)
+            .and_then(|(n, _)| trace_to_mcu(n));
+        let latch_traced = find_role_net(hardware, chip, def, PinRole::ShiftLatch)
+            .and_then(|(n, _)| trace_to_mcu(n));
+
+        let (Some(clk_t), Some(latch_t)) = (clk_traced, latch_traced) else {
             topo.issues.push(CircuitIssue {
                 code: "HW010".to_owned(),
                 severity: CircuitIssueSeverity::Error,
@@ -538,6 +672,25 @@ fn derive_shift_in_chains(
             });
             continue;
         };
+
+        let clk_pin = clk_t.mcu.2;
+        let latch_pin = latch_t.mcu.2;
+        let mut series_resistor_refs = Vec::new();
+        for sr in [
+            data_traced.series_resistor,
+            clk_t.series_resistor,
+            latch_t.series_resistor,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !series_resistor_refs.contains(&sr) {
+                series_resistor_refs.push(sr);
+            }
+        }
+        let mut via_unverified_harness = data_traced.via_unverified_harness
+            || clk_t.via_unverified_harness
+            || latch_t.via_unverified_harness;
 
         let mut chain_chips = vec![(chip, def)];
         visited.insert(chip.id.clone());
@@ -554,6 +707,7 @@ fn derive_shift_in_chains(
                         .is_some_and(|(n, _)| n.name == ser_net.name)
             });
             if let Some(nc) = next {
+                via_unverified_harness |= ser_net.provenance.is_unverified_harness();
                 visited.insert(nc.0.id.clone());
                 chain_chips.push(nc);
                 current = nc;
@@ -562,27 +716,58 @@ fn derive_shift_in_chains(
             }
         }
 
+        // Validate ~{CE} clock-enable pin on every 74HC165 that exposes pin 15
+        for &(sr_chip, sr_def) in &chain_chips {
+            let has_ce_pin = sr_chip.pins.iter().any(|p| {
+                sr_def
+                    .pin_spec(PinRole::ShiftClockEnable)
+                    .is_some_and(|spec| spec.matches(&p.number, &p.name))
+            });
+            if has_ce_pin {
+                let ce_ok = find_role_net(hardware, sr_chip, sr_def, PinRole::ShiftClockEnable)
+                    .is_some_and(|(n, _)| n.is_ground || trace_to_mcu(n).is_some());
+                if !ce_ok {
+                    topo.issues.push(CircuitIssue {
+                        code: "HW044".to_owned(),
+                        severity: CircuitIssueSeverity::Warning,
+                        message: format!(
+                            "Input shift register '{}' active-low ~CE clock-enable pin is not tied to GND or MCU GPIO",
+                            sr_chip.reference
+                        ),
+                        hint: Some("Tie 74HC165 pin 15 (~CE / CLK_INH) to GND to enable shifting.".to_owned()),
+                        component_ids: vec![sr_chip.id.clone()],
+                        net_name: None,
+                    });
+                }
+            }
+        }
+
         chain_idx += 1;
         let chain_id = format!("sr165_chain_{chain_idx}");
         for (spec, role) in [
-            (data_spec, format!("{chain_id} DATA (QH)")),
-            (clk_pin, format!("{chain_id} CLK")),
-            (latch_pin, format!("{chain_id} SH/LD")),
+            (&data_spec, format!("{chain_id} DATA (Q7)")),
+            (&clk_pin, "SCAN_CLK".to_owned()),
+            (&latch_pin, "SCAN_LOAD".to_owned()),
         ] {
-            if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), spec.physical_pin.clone())) {
+            if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), spec.physical_pin.clone()))
+                && (e.3 == "Connected" || role.starts_with(&chain_id))
+            {
                 e.3 = role;
             }
         }
 
+        // True 74HC165 serial transfer order: D7 (pin 6, H) shifts out FIRST at Q7 (bit 0),
+        // followed by D6..D0 (bits 1..7), MCU-facing chip first.
         let mut bits = Vec::new();
         for (chip_pos, (sr_chip, sr_def)) in chain_chips.iter().enumerate() {
-            for local_bit in 0..8u8 {
+            for (transfer_pos, local_bit) in (0..8u8).rev().enumerate() {
                 if let Some((net, _)) =
                     find_role_net(hardware, sr_chip, sr_def, PinRole::ShiftBit(local_bit))
                     && !net.is_ground
                     && !net.is_power
                 {
-                    let bit_index = chip_pos * 8 + local_bit as usize;
+                    let bit_index = chip_pos * 8 + transfer_pos;
+                    via_unverified_harness |= net.provenance.is_unverified_harness();
                     sr_net_to_signal.insert(
                         net.name.clone(),
                         DerivedSignalSource::ShiftRegisterBit {
@@ -591,6 +776,8 @@ fn derive_shift_in_chains(
                             bit_index,
                         },
                     );
+                    let mut found_input = false;
+                    // 1. Direct control input on the bit net
                     for node in &net.nodes {
                         if node.component_id == sr_chip.id {
                             continue;
@@ -599,6 +786,7 @@ fn derive_shift_in_chains(
                             .get(&node.component_id)
                             .is_some_and(|d| d.class == ComponentClass::ControlInput)
                         {
+                            found_input = true;
                             bits.push(DerivedShiftBit {
                                 bit_index,
                                 chip_ref: sr_chip.reference.clone(),
@@ -614,6 +802,59 @@ fn derive_shift_in_chains(
                             });
                         }
                     }
+                    // 2. Control input through a 2-pin series resistor / resistive divider (e.g. 5V->3.3V encoder push switch!)
+                    if !found_input {
+                        for node in &net.nodes {
+                            if resistors.contains(&node.component_id) {
+                                for (other_net, other_node) in
+                                    hardware.nets_for_component(&node.component_id)
+                                {
+                                    if other_node.pin_number == node.pin_number
+                                        || other_net.is_power
+                                        || other_net.is_ground
+                                    {
+                                        continue;
+                                    }
+                                    for up_node in &other_net.nodes {
+                                        if defs.get(&up_node.component_id).is_some_and(|d| {
+                                            d.class == ComponentClass::ControlInput
+                                        }) {
+                                            found_input = true;
+                                            bits.push(DerivedShiftBit {
+                                                bit_index,
+                                                chip_ref: sr_chip.reference.clone(),
+                                                chip_pin: format!("D{local_bit}"),
+                                                component_id: up_node.component_id.clone(),
+                                                component_ref: up_node.reference.clone(),
+                                                pin_label: if up_node.pin_name.is_empty() {
+                                                    up_node.pin_number.clone()
+                                                } else {
+                                                    up_node.pin_name.clone()
+                                                },
+                                                net_name: net.name.clone(),
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // 3. External off-board switch header endpoint (e.g. pads.J2)
+                    if !found_input {
+                        for node in &net.nodes {
+                            if connectors.contains(&node.component_id) {
+                                bits.push(DerivedShiftBit {
+                                    bit_index,
+                                    chip_ref: sr_chip.reference.clone(),
+                                    chip_pin: format!("D{local_bit}"),
+                                    component_id: node.component_id.clone(),
+                                    component_ref: node.reference.clone(),
+                                    pin_label: format!("Pin {}", node.pin_number),
+                                    net_name: net.name.clone(),
+                                });
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -626,12 +867,14 @@ fn derive_shift_in_chains(
             data_pin: data_spec.gpio_name.clone(),
             clock_pin: clk_pin.gpio_name.clone(),
             latch_pin: latch_pin.gpio_name.clone(),
+            series_resistor_refs,
             chip_ids: chain_chips.iter().map(|(c, _)| c.id.clone()).collect(),
             chip_refs: chain_chips
                 .iter()
                 .map(|(c, _)| c.reference.clone())
                 .collect(),
             bits,
+            via_unverified_harness,
         });
     }
 
@@ -644,7 +887,7 @@ fn derive_shift_in_chains(
                     "Input shift register '{}' is not connected to an MCU QH/SER chain",
                     chip.reference
                 ),
-                hint: Some("Wire QH to an MCU GPIO or downstream 74HC165 SER.".to_owned()),
+                hint: Some("Wire Q7/QH to an MCU GPIO or downstream 74HC165 DS/SER (or connect the board via a Harness Link).".to_owned()),
                 component_ids: vec![chip.id.clone()],
                 net_name: None,
             });
@@ -655,7 +898,7 @@ fn derive_shift_in_chains(
 fn derive_shift_out_chains(
     hardware: &ImportedHardware,
     defs: &BTreeMap<ComponentId, &ComponentDefinition>,
-    mcu_net_map: &BTreeMap<String, McuNetEntry>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     mcu_pin_roles: &mut McuPinRoles,
     sr_out_net_map: &mut BTreeMap<String, DerivedSignalSource>,
     topo: &mut DerivedTopology,
@@ -680,15 +923,16 @@ fn derive_shift_out_chains(
         let Some((ser_net, _)) = find_role_net(hardware, chip, def, PinRole::ShiftSerialIn) else {
             continue;
         };
-        let Some((mcu_id, mcu_ref, data_spec, _)) = mcu_net_map.get(&ser_net.name) else {
+        let Some(data_t) = trace_to_mcu(ser_net) else {
             continue;
         };
-        let clk = find_role_net(hardware, chip, def, PinRole::ShiftClock)
-            .and_then(|(n, _)| mcu_net_map.get(&n.name));
-        let latch = find_role_net(hardware, chip, def, PinRole::ShiftLatch)
-            .and_then(|(n, _)| mcu_net_map.get(&n.name));
+        let (mcu_id, mcu_ref, data_spec, _) = data_t.mcu;
+        let clk_t = find_role_net(hardware, chip, def, PinRole::ShiftClock)
+            .and_then(|(n, _)| trace_to_mcu(n));
+        let latch_t = find_role_net(hardware, chip, def, PinRole::ShiftLatch)
+            .and_then(|(n, _)| trace_to_mcu(n));
 
-        let (Some((_, _, clk_pin, _)), Some((_, _, latch_pin, _))) = (clk, latch) else {
+        let (Some(clk_t), Some(latch_t)) = (clk_t, latch_t) else {
             topo.issues.push(CircuitIssue {
                 code: "HW015".to_owned(),
                 severity: CircuitIssueSeverity::Error,
@@ -702,6 +946,25 @@ fn derive_shift_out_chains(
             });
             continue;
         };
+
+        let clk_pin = clk_t.mcu.2;
+        let latch_pin = latch_t.mcu.2;
+        let mut series_resistor_refs = Vec::new();
+        for sr in [
+            data_t.series_resistor,
+            clk_t.series_resistor,
+            latch_t.series_resistor,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !series_resistor_refs.contains(&sr) {
+                series_resistor_refs.push(sr);
+            }
+        }
+        let mut via_unverified_harness = data_t.via_unverified_harness
+            || clk_t.via_unverified_harness
+            || latch_t.via_unverified_harness;
 
         let mut chain_chips = vec![(chip, def)];
         visited.insert(chip.id.clone());
@@ -718,6 +981,7 @@ fn derive_shift_out_chains(
                         .is_some_and(|(n, _)| n.name == qhs_net.name)
             });
             if let Some(nc) = next {
+                via_unverified_harness |= qhs_net.provenance.is_unverified_harness();
                 visited.insert(nc.0.id.clone());
                 chain_chips.push(nc);
                 current = nc;
@@ -729,9 +993,9 @@ fn derive_shift_out_chains(
         chain_idx += 1;
         let chain_id = format!("sr595_chain_{chain_idx}");
         for (spec, role) in [
-            (data_spec, format!("{chain_id} SER")),
-            (clk_pin, format!("{chain_id} SRCLK")),
-            (latch_pin, format!("{chain_id} RCLK")),
+            (&data_spec, format!("{chain_id} SER")),
+            (&clk_pin, format!("{chain_id} SRCLK")),
+            (&latch_pin, format!("{chain_id} RCLK")),
         ] {
             if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), spec.physical_pin.clone())) {
                 e.3 = role;
@@ -780,12 +1044,14 @@ fn derive_shift_out_chains(
             data_pin: data_spec.gpio_name.clone(),
             clock_pin: clk_pin.gpio_name.clone(),
             latch_pin: latch_pin.gpio_name.clone(),
+            series_resistor_refs,
             chip_ids: chain_chips.iter().map(|(c, _)| c.id.clone()).collect(),
             chip_refs: chain_chips
                 .iter()
                 .map(|(c, _)| c.reference.clone())
                 .collect(),
             bits,
+            via_unverified_harness,
         });
     }
 }
@@ -904,10 +1170,12 @@ fn derive_multiplexers(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn derive_spi_pwm_led_drivers(
     hardware: &ImportedHardware,
     defs: &BTreeMap<ComponentId, &ComponentDefinition>,
-    mcu_net_map: &BTreeMap<String, McuNetEntry>,
+    resistors: &BTreeSet<ComponentId>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     mcu_pin_roles: &mut McuPinRoles,
     pwm_out_net_map: &mut BTreeMap<String, DerivedSignalSource>,
     topo: &mut DerivedTopology,
@@ -932,14 +1200,15 @@ fn derive_spi_pwm_led_drivers(
         let Some((sin_net, _)) = find_role_net(hardware, chip, def, PinRole::SpiMosi) else {
             continue;
         };
-        let Some((mcu_id, mcu_ref, data_spec, _)) = mcu_net_map.get(&sin_net.name) else {
+        let Some(sin_t) = trace_to_mcu(sin_net) else {
             continue;
         };
-        let clk = find_role_net(hardware, chip, def, PinRole::SpiSck)
-            .and_then(|(n, _)| mcu_net_map.get(&n.name));
-        let lat = find_role_net(hardware, chip, def, PinRole::SpiLatch)
-            .and_then(|(n, _)| mcu_net_map.get(&n.name));
-        let (Some((_, _, clk_pin, _)), Some((_, _, lat_pin, _))) = (clk, lat) else {
+        let (mcu_id, mcu_ref, data_spec, _) = sin_t.mcu;
+        let clk_t =
+            find_role_net(hardware, chip, def, PinRole::SpiSck).and_then(|(n, _)| trace_to_mcu(n));
+        let lat_t = find_role_net(hardware, chip, def, PinRole::SpiLatch)
+            .and_then(|(n, _)| trace_to_mcu(n));
+        let (Some(clk_t), Some(lat_t)) = (clk_t, lat_t) else {
             topo.issues.push(CircuitIssue {
                 code: "HW016".to_owned(),
                 severity: CircuitIssueSeverity::Error,
@@ -953,6 +1222,51 @@ fn derive_spi_pwm_led_drivers(
             });
             continue;
         };
+        let clk_pin = clk_t.mcu.2;
+        let lat_pin = lat_t.mcu.2;
+        let blank_t = find_role_net(hardware, chip, def, PinRole::PwmBlank)
+            .and_then(|(n, _)| trace_to_mcu(n));
+        let blank_pin = blank_t.as_ref().map(|t| t.mcu.2.gpio_name.clone());
+
+        // Check IREF constant-current resistor to GND when symbol exposes IREF pin
+        let mut iref_resistor_ref = None;
+        let has_iref_pin = chip.pins.iter().any(|p| {
+            def.pin_spec(PinRole::PwmIref)
+                .is_some_and(|spec| spec.matches(&p.number, &p.name))
+        });
+        if has_iref_pin {
+            if let Some((iref_net, _)) = find_role_net(hardware, chip, def, PinRole::PwmIref) {
+                for node in &iref_net.nodes {
+                    if resistors.contains(&node.component_id)
+                        && hardware
+                            .nets_for_component(&node.component_id)
+                            .iter()
+                            .any(|(on, _)| on.is_ground)
+                    {
+                        iref_resistor_ref = Some(node.reference.clone());
+                        break;
+                    }
+                }
+            }
+            if iref_resistor_ref.is_none() {
+                topo.issues.push(CircuitIssue {
+                    code: "HW073".to_owned(),
+                    severity: CircuitIssueSeverity::Warning,
+                    message: format!(
+                        "PWM LED driver '{}' IREF pin has no detected current-setting resistor to GND",
+                        chip.reference
+                    ),
+                    hint: Some("Connect an IREF resistor (e.g. 3.3kΩ–4.7kΩ) to GND to set LED current.".to_owned()),
+                    component_ids: vec![chip.id.clone()],
+                    net_name: None,
+                });
+            }
+        }
+
+        let mut via_unverified_harness = sin_t.via_unverified_harness
+            || clk_t.via_unverified_harness
+            || lat_t.via_unverified_harness
+            || blank_t.as_ref().is_some_and(|t| t.via_unverified_harness);
 
         let mut chain_chips = vec![(chip, def)];
         visited.insert(chip.id.clone());
@@ -966,6 +1280,7 @@ fn derive_spi_pwm_led_drivers(
                         .is_some_and(|(n, _)| n.name == sout_net.name)
             });
             if let Some(nc) = next {
+                via_unverified_harness |= sout_net.provenance.is_unverified_harness();
                 visited.insert(nc.0.id.clone());
                 chain_chips.push(nc);
                 current = nc;
@@ -977,13 +1292,20 @@ fn derive_spi_pwm_led_drivers(
         drv_idx += 1;
         let driver_id = format!("tlc5947_chain_{drv_idx}");
         for (spec, role) in [
-            (data_spec, format!("{driver_id} SIN")),
-            (clk_pin, format!("{driver_id} SCLK")),
-            (lat_pin, format!("{driver_id} XLAT")),
+            (&data_spec, format!("{driver_id} SIN")),
+            (&clk_pin, format!("{driver_id} SCLK")),
+            (&lat_pin, format!("{driver_id} XLAT")),
         ] {
-            if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), spec.physical_pin.clone())) {
+            if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), spec.physical_pin.clone()))
+                && e.3 == "Connected"
+            {
                 e.3 = role;
             }
+        }
+        if let Some(ref bt) = blank_t
+            && let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), bt.mcu.2.physical_pin.clone()))
+        {
+            e.3 = format!("{driver_id} BLANK");
         }
 
         let mut outputs = Vec::new();
@@ -1004,15 +1326,33 @@ fn derive_spi_pwm_led_drivers(
                     );
                     for node in &net.nodes {
                         if node.component_id != drv_chip.id
-                            && defs
-                                .get(&node.component_id)
-                                .is_some_and(|d| d.has_led_emitters())
+                            && let Some(&target_def) = defs.get(&node.component_id)
+                            && target_def.has_led_emitters()
                         {
+                            let channel_label = if target_def
+                                .pin_spec(PinRole::LedRed)
+                                .is_some_and(|s| s.matches(&node.pin_number, &node.pin_name))
+                            {
+                                Some("R".to_owned())
+                            } else if target_def
+                                .pin_spec(PinRole::LedGreen)
+                                .is_some_and(|s| s.matches(&node.pin_number, &node.pin_name))
+                            {
+                                Some("G".to_owned())
+                            } else if target_def
+                                .pin_spec(PinRole::LedBlue)
+                                .is_some_and(|s| s.matches(&node.pin_number, &node.pin_name))
+                            {
+                                Some("B".to_owned())
+                            } else {
+                                None
+                            };
                             outputs.push(DerivedPwmOutput {
                                 channel: ch,
                                 chip_ref: drv_chip.reference.clone(),
                                 component_id: node.component_id.clone(),
                                 reference: node.reference.clone(),
+                                channel_label,
                             });
                         }
                     }
@@ -1032,11 +1372,14 @@ fn derive_spi_pwm_led_drivers(
             data_pin: data_spec.gpio_name.clone(),
             clock_pin: clk_pin.gpio_name.clone(),
             latch_pin: lat_pin.gpio_name.clone(),
+            blank_pin,
+            iref_resistor_ref,
             chip_refs: chain_chips
                 .iter()
                 .map(|(c, _)| c.reference.clone())
                 .collect(),
             outputs,
+            via_unverified_harness,
         });
     }
 }
@@ -1044,7 +1387,8 @@ fn derive_spi_pwm_led_drivers(
 fn derive_addressable_led_chains(
     hardware: &ImportedHardware,
     defs: &BTreeMap<ComponentId, &ComponentDefinition>,
-    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<(McuNetEntry, Option<String>)>,
+    connectors: &BTreeSet<ComponentId>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     mcu_pin_roles: &mut McuPinRoles,
     topo: &mut DerivedTopology,
 ) {
@@ -1068,15 +1412,23 @@ fn derive_addressable_led_chains(
         let Some((din_net, _)) = find_role_net(hardware, led, def, PinRole::LedDataIn) else {
             continue;
         };
-        let Some(((mcu_id, mcu_ref, mcu_pin, mcu_max_v), series_r)) = trace_to_mcu(din_net) else {
+        let Some(traced) = trace_to_mcu(din_net) else {
             continue;
         };
+        let (mcu_id, mcu_ref, mcu_pin, mcu_max_v) = traced.mcu;
+        let series_r = traced.series_resistor;
+        let (level_shifter_ref, shifted_v) = match traced.level_shifter {
+            Some((r, v)) => (Some(r), v),
+            None => (None, None),
+        };
+        let effective_drive_v = shifted_v.or(mcu_max_v);
+        let mut via_unverified_harness = traced.via_unverified_harness;
 
-        // Voltage-domain check: 5V LED driven directly by 3.3V MCU logic
+        // Voltage-domain check: 5V LED driven directly by 3.3V MCU logic WITHOUT a 5V level shifter
         if let Some((vdd_net, _)) = find_role_net(hardware, led, def, PinRole::PowerVdd)
-            && let (Some(vdd_v), Some(mcu_v)) = (vdd_net.voltage_v, mcu_max_v)
+            && let (Some(vdd_v), Some(drive_v)) = (vdd_net.voltage_v, effective_drive_v)
             && vdd_v >= 4.5
-            && mcu_v <= 3.6
+            && drive_v <= 3.6
         {
             topo.issues.push(CircuitIssue {
                 code: "HW081".to_owned(),
@@ -1113,6 +1465,7 @@ fn derive_addressable_led_chains(
             component_id: current.0.id.clone(),
             reference: current.0.reference.clone(),
         });
+        let mut external_tail_connector = None;
 
         while let Some((dout_net, _)) =
             find_role_net(hardware, current.0, current.1, PinRole::LedDataOut)
@@ -1156,6 +1509,7 @@ fn derive_addressable_led_chains(
             }
 
             if let Some(next) = next_leds.first().copied() {
+                via_unverified_harness |= dout_net.provenance.is_unverified_harness();
                 if !visited.insert(next.0.id.clone()) {
                     topo.issues.push(CircuitIssue {
                         code: "HW021".to_owned(),
@@ -1177,6 +1531,19 @@ fn derive_addressable_led_chains(
                 });
                 current = next;
             } else {
+                for node in &dout_net.nodes {
+                    if connectors.contains(&node.component_id) {
+                        let is_led_header =
+                            hardware.component(&node.component_id).is_some_and(|c| {
+                                c.value.to_ascii_uppercase().contains("LED") || c.pins.len() <= 4
+                            });
+                        if is_led_header {
+                            external_tail_connector =
+                                Some(format!("{}.Pin_{}", node.reference, node.pin_number));
+                            break;
+                        }
+                    }
+                }
                 break;
             }
         }
@@ -1188,7 +1555,10 @@ fn derive_addressable_led_chains(
             mcu_ref,
             data_pin: mcu_pin.gpio_name,
             series_resistor_ref: series_r,
+            level_shifter_ref,
+            external_tail_connector,
             pixels,
+            via_unverified_harness,
         });
     }
 
@@ -1201,7 +1571,7 @@ fn derive_addressable_led_chains(
                     "Addressable LED '{}' DIN is not reachable from any MCU GPIO pin",
                     led.reference
                 ),
-                hint: Some("Connect DIN to an MCU GPIO (or previous LED DOUT).".to_owned()),
+                hint: Some("Connect DIN to an MCU GPIO (or previous LED DOUT, or assign a board Harness Link).".to_owned()),
                 component_ids: vec![led.id.clone()],
                 net_name: None,
             });
@@ -1535,10 +1905,37 @@ fn d0_present_order(a: &str, b: &str) -> bool {
     a <= b
 }
 
+fn trace_to_sr_input<'a>(
+    net: &'a ImportedNet,
+    sr_net_to_signal: &BTreeMap<String, DerivedSignalSource>,
+    hardware: &'a ImportedHardware,
+    resistors: &BTreeSet<ComponentId>,
+) -> Option<(DerivedSignalSource, &'a ImportedNet)> {
+    if let Some(src) = sr_net_to_signal.get(&net.name) {
+        return Some((src.clone(), net));
+    }
+    for node in &net.nodes {
+        if resistors.contains(&node.component_id) {
+            for (other_net, other_node) in hardware.nets_for_component(&node.component_id) {
+                if other_node.pin_number != node.pin_number
+                    && !other_net.is_power
+                    && !other_net.is_ground
+                    && let Some(src) = sr_net_to_signal.get(&other_net.name)
+                {
+                    return Some((src.clone(), other_net));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
 fn derive_button(
     comp: &ImportedComponent,
     hardware: &ImportedHardware,
-    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<(McuNetEntry, Option<String>)>,
+    resistors: &BTreeSet<ComponentId>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     detect_pull_resistor: &impl Fn(&ImportedNet) -> (DerivedPullMode, Option<String>),
     sr_net_to_signal: &BTreeMap<String, DerivedSignalSource>,
     mcu_pin_roles: &mut McuPinRoles,
@@ -1591,7 +1988,8 @@ fn derive_button(
     let (pull_mode, pull_r) = detect_pull_resistor(sig_net);
     let active_low = has_gnd;
 
-    if let Some(((mcu_id, mcu_ref, mcu_pin, _), _)) = trace_to_mcu(sig_net) {
+    if let Some(traced) = trace_to_mcu(sig_net) {
+        let (mcu_id, mcu_ref, mcu_pin, _) = traced.mcu;
         if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), mcu_pin.physical_pin.clone())) {
             e.3 = format!("BTN {}", comp.reference);
         }
@@ -1610,33 +2008,35 @@ fn derive_button(
             pull_resistor_ref: pull_r,
             net_name: sig_net.name.clone(),
         });
-    } else if let Some(sr_src) = sr_net_to_signal.get(&sig_net.name) {
-        // 74HC165 inputs have NO internal pull-up resistors — flag missing external pull resistor!
-        if pull_mode == DerivedPullMode::InternalRecommended {
+    } else if let Some((sr_src, sr_net)) =
+        trace_to_sr_input(sig_net, sr_net_to_signal, hardware, resistors)
+    {
+        let (sr_pull_mode, sr_pull_r) = detect_pull_resistor(sr_net);
+        if sr_pull_mode == DerivedPullMode::InternalRecommended {
             topo.issues.push(CircuitIssue {
                 code: "HW043".to_owned(),
                 severity: CircuitIssueSeverity::Warning,
                 message: format!(
                     "Shift-register switch '{}' on net '{}' has no external pull-up/pull-down resistor",
-                    comp.reference, sig_net.name
+                    comp.reference, sr_net.name
                 ),
                 hint: Some(
                     "74HC165 inputs lack internal pull-ups; add a 10kΩ pull-up resistor to +3V3."
                         .to_owned(),
                 ),
                 component_ids: vec![comp.id.clone()],
-                net_name: Some(sig_net.name.clone()),
+                net_name: Some(sr_net.name.clone()),
             });
         }
         topo.direct_inputs.push(DerivedDirectInput {
             component_id: comp.id.clone(),
             reference: comp.reference.clone(),
             slot_id: "switch".to_owned(),
-            source: sr_src.clone(),
+            source: sr_src,
             active_low,
-            pull_mode,
-            pull_resistor_ref: pull_r,
-            net_name: sig_net.name.clone(),
+            pull_mode: sr_pull_mode,
+            pull_resistor_ref: sr_pull_r,
+            net_name: sr_net.name.clone(),
         });
     } else {
         topo.issues.push(CircuitIssue {
@@ -1653,11 +2053,13 @@ fn derive_button(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn derive_encoder(
     comp: &ImportedComponent,
     def: &ComponentDefinition,
     hardware: &ImportedHardware,
-    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<(McuNetEntry, Option<String>)>,
+    resistors: &BTreeSet<ComponentId>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     sr_net_to_signal: &BTreeMap<String, DerivedSignalSource>,
     mcu_pin_roles: &mut McuPinRoles,
     topo: &mut DerivedTopology,
@@ -1667,7 +2069,8 @@ fn derive_encoder(
         if net.is_ground || net.is_power {
             return None;
         }
-        if let Some(((mcu_id, mcu_ref, pin, _), _)) = trace_to_mcu(net) {
+        if let Some(traced) = trace_to_mcu(net) {
+            let (mcu_id, mcu_ref, pin, _) = traced.mcu;
             if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), pin.physical_pin.clone())) {
                 e.3 = format!("ENC {}.{}", comp.reference, suffix);
             }
@@ -1678,7 +2081,7 @@ fn derive_encoder(
                 gpio_name: pin.gpio_name,
             });
         }
-        sr_net_to_signal.get(&net.name).cloned()
+        trace_to_sr_input(net, sr_net_to_signal, hardware, resistors).map(|(src, _)| src)
     };
 
     let ch_a = resolve_role(PinRole::EncoderA, "A");
@@ -1716,7 +2119,7 @@ fn derive_analog_control(
     comp: &ImportedComponent,
     def: &ComponentDefinition,
     hardware: &ImportedHardware,
-    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<(McuNetEntry, Option<String>)>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     detect_pull_resistor: &impl Fn(&ImportedNet) -> (DerivedPullMode, Option<String>),
     mux_net_to_channel: &BTreeMap<String, MuxNetEntry>,
     mcu_pin_roles: &mut McuPinRoles,
@@ -1749,7 +2152,8 @@ fn derive_analog_control(
         });
     }
 
-    if let Some(((mcu_id, mcu_ref, mcu_pin, mcu_max_v), _)) = trace_to_mcu(sig_net) {
+    if let Some(traced) = trace_to_mcu(sig_net) {
+        let (mcu_id, mcu_ref, mcu_pin, mcu_max_v) = traced.mcu;
         if let (Some(rail_v), Some(max_v)) = (top_net_v, mcu_max_v)
             && rail_v > max_v
         {
@@ -1863,7 +2267,7 @@ fn derive_discrete_led(
     def: &ComponentDefinition,
     hardware: &ImportedHardware,
     resistors: &BTreeSet<ComponentId>,
-    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<(McuNetEntry, Option<String>)>,
+    trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
     sr_out_net_map: &BTreeMap<String, DerivedSignalSource>,
     pwm_out_net_map: &BTreeMap<String, DerivedSignalSource>,
     mcu_pin_roles: &mut McuPinRoles,
@@ -1936,7 +2340,9 @@ fn derive_discrete_led(
     }
 
     // 3. Direct MCU GPIO (with or without series resistor)
-    if let Some(((mcu_id, mcu_ref, mcu_pin, _), series_r)) = trace_to_mcu(sig_net) {
+    if let Some(traced) = trace_to_mcu(sig_net) {
+        let (mcu_id, mcu_ref, mcu_pin, _) = traced.mcu;
+        let series_r = traced.series_resistor;
         if def.circuit_requirements.requires_series_resistor && series_r.is_none() {
             topo.issues.push(CircuitIssue {
                 code: "HW071".to_owned(),

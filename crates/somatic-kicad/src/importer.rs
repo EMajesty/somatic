@@ -1,8 +1,8 @@
 use crate::cli::{KicadCli, KicadCliError};
 use crate::erc::{ErcError, parse_kicad_erc_json};
 use crate::netlist::{NetlistError, parse_kicad_netlist};
-use crate::pcb::{ParsedPcb, PcbError, parse_kicad_pcb};
-use somatic_core::{ComponentRegistry, ErcReport, ImportedHardware, Vec2Mm};
+use crate::pcb::{PcbError, parse_kicad_pcb};
+use somatic_core::{ComponentRegistry, ErcReport, ImportedHardware, PcbBoardTemplate, Vec2Mm};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
@@ -101,8 +101,8 @@ pub fn import_schematic_with_cli(
 
 pub fn import_pcb_path(
     path: &Path,
-    surface_origin_mm: Vec2Mm,
-) -> Result<ParsedPcb, KicadImportError> {
+    local_offset_mm: Vec2Mm,
+) -> Result<PcbBoardTemplate, KicadImportError> {
     let raw = std::fs::read_to_string(path)?;
     let name = path
         .file_stem()
@@ -112,7 +112,7 @@ pub fn import_pcb_path(
         &path.display().to_string(),
         name,
         &raw,
-        surface_origin_mm,
+        local_offset_mm,
     )?)
 }
 

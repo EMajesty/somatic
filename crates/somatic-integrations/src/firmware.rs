@@ -59,6 +59,13 @@ impl FirmwareBackend for NeutralIrExportBackend {
             "Enclosure: {:.1} x {:.1} mm\n",
             ir.enclosure_mm[0], ir.enclosure_mm[1]
         ));
+        summary.push_str(&format!(
+            "Board Designs: {} | Active Instances: {} | Harnesses: {} ({} provisional)\n",
+            ir.board_design_count,
+            ir.board_instance_count,
+            ir.harness_link_count,
+            ir.unverified_harness_count
+        ));
         summary.push_str(&format!("MCUs: {}\n", hw.mcus.len()));
         summary.push_str(&format!("Digital Inputs: {}\n", hw.direct_inputs.len()));
         summary.push_str(&format!("Switch Matrices: {}\n", hw.matrices.len()));

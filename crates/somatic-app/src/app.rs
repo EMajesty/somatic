@@ -14,10 +14,11 @@ use crate::theme::{
 use egui::{Key, RichText, Ui};
 use egui_dock::{DockArea, TabViewer};
 use somatic_core::{
-    HardwareEvent, SomaticProject, Vec2Mm, plan_pcb_import, plan_schematic_reimport,
+    BoardDesignId, HardwareEvent, SomaticProject, Vec2Mm, plan_pcb_import, plan_schematic_reimport,
 };
 use somatic_kicad::{
-    build_kicad_example_project, import_erc_path, import_pcb_path, import_schematic_path,
+    build_kicad_example_project, build_modular_example_project, import_erc_path, import_pcb_path,
+    import_schematic_path,
 };
 
 struct SomaticTabViewer<'a> {
@@ -248,9 +249,22 @@ impl SomaticApp {
             .add_filter("KiCad Schematic / Netlist", &["kicad_sch", "net"])
             .pick_file()
         {
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("board")
+                .to_owned();
+            let slug: String = stem
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            // Match existing board design by slug or selected design if reimporting same name
+            let target_id = BoardDesignId::new(format!("brd_{slug}"));
             match import_schematic_path(&path, &self.registry) {
                 Ok(hw) => {
-                    let plan = plan_schematic_reimport(&self.project, hw, &self.registry);
+                    let plan =
+                        plan_schematic_reimport(&self.project, target_id, stem, hw, &self.registry);
                     self.pending_schematic_reimport = Some(plan);
                 }
                 Err(err) => {
@@ -261,25 +275,23 @@ impl SomaticApp {
     }
 
     fn action_import_pcb(&mut self) {
+        let Some(target_design) = self
+            .selected_board_design
+            .clone()
+            .or_else(|| self.project.system.designs.first().map(|d| d.id.clone()))
+        else {
+            self.status_banner =
+                Some("Import a KiCad board schematic before attaching a .kicad_pcb.".to_owned());
+            return;
+        };
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("KiCad PCB", &["kicad_pcb"])
             .pick_file()
         {
-            let next_x = self
-                .project
-                .layout
-                .assemblies
-                .iter()
-                .map(|a| a.origin_mm.x + a.board_size_mm.x + 8.0)
-                .fold(10.0f32, f32::max);
-            match import_pcb_path(&path, Vec2Mm::new(next_x, 10.0)) {
-                Ok(parsed) => {
-                    let plan = plan_pcb_import(
-                        &self.project,
-                        parsed.assembly,
-                        &parsed.footprints,
-                        &self.registry,
-                    );
+            match import_pcb_path(&path, Vec2Mm::ZERO) {
+                Ok(template) => {
+                    let plan =
+                        plan_pcb_import(&self.project, &target_design, template, &self.registry);
                     self.pending_pcb_import = Some((plan, false));
                 }
                 Err(err) => {
@@ -290,6 +302,15 @@ impl SomaticApp {
     }
 
     fn action_load_erc(&mut self) {
+        let Some(target_design) = self
+            .selected_board_design
+            .clone()
+            .or_else(|| self.project.system.designs.first().map(|d| d.id.clone()))
+        else {
+            self.status_banner =
+                Some("Import a KiCad board schematic before loading an ERC report.".to_owned());
+            return;
+        };
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("KiCad ERC JSON", &["json"])
             .pick_file()
@@ -298,7 +319,9 @@ impl SomaticApp {
                 Ok(report) => {
                     let count = report.violations.len();
                     self.apply_mutation("Load KiCad ERC report", |p| {
-                        p.hardware.erc_report = Some(report);
+                        if let Some(d) = p.system.design_mut(&target_design) {
+                            d.hardware.erc_report = Some(report);
+                        }
                     });
                     self.status_banner =
                         Some(format!("Loaded KiCad ERC report ({count} violation(s))"));
@@ -374,6 +397,18 @@ impl SomaticApp {
                             self.load_project(proj, None);
                             self.status_banner =
                                 Some("Loaded reference KiCad project: Somatic M1".to_owned());
+                            ui.close_menu();
+                        }
+                        if ui
+                            .button("Load Modular Multi-Board Example (Somatic Modular)")
+                            .clicked()
+                        {
+                            let proj = build_modular_example_project(&self.registry);
+                            self.load_project(proj, None);
+                            self.status_banner = Some(
+                                "Loaded modular multi-board project: Somatic Modular (3 designs, 4 instances, 3 harnesses)"
+                                    .to_owned(),
+                            );
                             ui.close_menu();
                         }
                     });
@@ -619,10 +654,10 @@ impl SomaticApp {
                             for u in &plan.updated {
                                 ui.label(
                                     RichText::new(format!(
-                                        "~ {} -> {} (preserves placement={}, {} MIDI binding(s))",
+                                        "~ {} -> {} (preserves {} placement(s), {} MIDI binding(s))",
                                         u.old_reference,
                                         u.new_reference,
-                                        u.preserved_placement,
+                                        u.preserved_placements,
                                         u.preserved_bindings
                                     ))
                                     .monospace()
@@ -633,8 +668,8 @@ impl SomaticApp {
                             for r in &plan.removed {
                                 ui.label(
                                     RichText::new(format!(
-                                        "- {} (placed={}, {} binding(s) will be removed)",
-                                        r.reference, r.had_placement, r.lost_bindings
+                                        "- {} ({} placement(s), {} binding(s) will be removed)",
+                                        r.reference, r.removed_placements, r.lost_bindings
                                     ))
                                     .monospace()
                                     .size(10.5)
@@ -698,11 +733,11 @@ impl SomaticApp {
                 .show(ctx, |ui| {
                     ui.label(
                         RichText::new(format!(
-                            "Assembly: {} ({:.1} × {:.1} mm, {} mounting holes)",
-                            plan.assembly.name,
-                            plan.assembly.board_size_mm.x,
-                            plan.assembly.board_size_mm.y,
-                            plan.assembly.mounting_holes.len()
+                            "Board Template: {} ({:.1} × {:.1} mm, {} mounting holes)",
+                            plan.template.name,
+                            plan.template.board_size_mm.x,
+                            plan.template.board_size_mm.y,
+                            plan.template.mounting_holes.len()
                         ))
                         .monospace()
                         .color(ACCENT_EMERALD),
@@ -812,11 +847,13 @@ impl SomaticApp {
                     ui.separator();
                     ui.label(
                         RichText::new(format!(
-                            "Zoom: {:.0}%  |  PCBs: {}  |  Placed: {}  |  KiCad Parts: {}",
+                            "Zoom: {:.0}%  |  Boards: {} ({} inst)  |  Harness: {}  |  Placed: {}  |  Parts: {}",
                             self.viewport.zoom_px_per_mm * 25.0,
-                            self.project.layout.assemblies.len(),
+                            self.project.system.designs.len(),
+                            self.project.system.instances.len(),
+                            self.project.system.harness_links.len(),
                             self.project.layout.placements.len(),
-                            self.project.hardware.components.len()
+                            self.resolved.hardware.components.len()
                         ))
                         .monospace()
                         .size(10.5)

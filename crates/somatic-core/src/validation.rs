@@ -1,8 +1,9 @@
 use crate::behaviour::MidiAction;
 use crate::derivation::derive_topology;
-use crate::hardware::{CircuitIssueSeverity, DerivedTopology, ErcSeverity};
+use crate::hardware::{CircuitIssueSeverity, DerivedTopology, ErcSeverity, ImportedHardware};
 use crate::ids::{ComponentId, CompositeId, EffectId};
 use crate::library::{ComponentRegistry, MountingPlane};
+use crate::multiboard::ResolvedSystemHardware;
 use crate::project::SomaticProject;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +20,7 @@ pub enum Severity {
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticDomain {
     KicadErc,
+    Harness,
     HardwareCircuit,
     PhysicalLayout,
     Behaviour,
@@ -29,6 +31,7 @@ impl DiagnosticDomain {
     pub fn label(self) -> &'static str {
         match self {
             Self::KicadErc => "KiCad ERC",
+            Self::Harness => "Harness",
             Self::HardwareCircuit => "Hardware",
             Self::PhysicalLayout => "Layout",
             Self::Behaviour => "Behaviour",
@@ -84,6 +87,13 @@ impl ValidationReport {
             .count()
     }
 
+    pub fn unverified_harness_count(&self) -> usize {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.domain == DiagnosticDomain::Harness && d.code == "HRN001")
+            .count()
+    }
+
     pub fn is_valid(&self) -> bool {
         self.error_count() == 0
     }
@@ -93,21 +103,24 @@ pub fn validate_project(
     project: &SomaticProject,
     registry: &ComponentRegistry,
 ) -> (DerivedTopology, ValidationReport) {
-    let derived = derive_topology(&project.hardware, registry);
-    let report = validate_project_with_derived(project, &derived, registry);
+    let resolved = project.resolve_hardware();
+    let mut derived = derive_topology(&resolved.hardware, registry);
+    derived.issues.extend(resolved.harness_issues.clone());
+    let report = validate_project_with_resolved(project, &resolved, &derived, registry);
     (derived, report)
 }
 
-pub fn validate_project_with_derived(
+pub fn validate_project_with_resolved(
     project: &SomaticProject,
+    resolved: &ResolvedSystemHardware,
     derived: &DerivedTopology,
     registry: &ComponentRegistry,
 ) -> ValidationReport {
     let mut diagnostics = Vec::new();
 
-    validate_kicad_erc(project, &mut diagnostics);
+    validate_kicad_erc(resolved, &mut diagnostics);
     validate_derived_hardware(derived, &mut diagnostics);
-    validate_layout(project, registry, &mut diagnostics);
+    validate_layout(project, &resolved.hardware, registry, &mut diagnostics);
     validate_behaviour(project, &mut diagnostics);
     validate_runtime(project, &mut diagnostics);
 
@@ -115,29 +128,34 @@ pub fn validate_project_with_derived(
     ValidationReport { diagnostics }
 }
 
-fn validate_kicad_erc(project: &SomaticProject, out: &mut Vec<Diagnostic>) {
-    let Some(ref erc) = project.hardware.erc_report else {
-        return;
-    };
-    for v in &erc.violations {
-        let severity = match v.severity {
-            ErcSeverity::Error => Severity::Error,
-            ErcSeverity::Warning => Severity::Warning,
-            ErcSeverity::Exclusion => Severity::Info,
-        };
-        let items_hint = if v.items.is_empty() {
-            None
-        } else {
-            Some(v.items.join(" | "))
-        };
-        out.push(Diagnostic {
-            code: format!("ERC:{}", v.violation_type),
-            severity,
-            domain: DiagnosticDomain::KicadErc,
-            message: format!("[{}] {}", v.sheet, v.description),
-            hint: items_hint,
-            target: DiagnosticTarget::HardwarePanel,
-        });
+fn validate_kicad_erc(resolved: &ResolvedSystemHardware, out: &mut Vec<Diagnostic>) {
+    for (_, design_name, erc) in &resolved.erc_reports {
+        let multi = resolved.erc_reports.len() > 1;
+        for v in &erc.violations {
+            let severity = match v.severity {
+                ErcSeverity::Error => Severity::Error,
+                ErcSeverity::Warning => Severity::Warning,
+                ErcSeverity::Exclusion => Severity::Info,
+            };
+            let items_hint = if v.items.is_empty() {
+                None
+            } else {
+                Some(v.items.join(" | "))
+            };
+            let scope = if multi {
+                format!("{design_name}:{}", v.sheet)
+            } else {
+                v.sheet.clone()
+            };
+            out.push(Diagnostic {
+                code: format!("ERC:{}", v.violation_type),
+                severity,
+                domain: DiagnosticDomain::KicadErc,
+                message: format!("[{scope}] {}", v.description),
+                hint: items_hint,
+                target: DiagnosticTarget::HardwarePanel,
+            });
+        }
     }
 }
 
@@ -149,6 +167,11 @@ fn validate_derived_hardware(derived: &DerivedTopology, out: &mut Vec<Diagnostic
             CircuitIssueSeverity::Ambiguous => (Severity::Warning, "[Ambiguous] "),
             CircuitIssueSeverity::Warning => (Severity::Warning, ""),
         };
+        let domain = if issue.code.starts_with("HRN") {
+            DiagnosticDomain::Harness
+        } else {
+            DiagnosticDomain::HardwareCircuit
+        };
         let target = issue
             .component_ids
             .first()
@@ -159,7 +182,7 @@ fn validate_derived_hardware(derived: &DerivedTopology, out: &mut Vec<Diagnostic
         out.push(Diagnostic {
             code: issue.code.clone(),
             severity,
-            domain: DiagnosticDomain::HardwareCircuit,
+            domain,
             message: format!("{prefix}{}", issue.message),
             hint: issue.hint.clone(),
             target,
@@ -169,6 +192,7 @@ fn validate_derived_hardware(derived: &DerivedTopology, out: &mut Vec<Diagnostic
 
 fn validate_layout(
     project: &SomaticProject,
+    hardware: &ImportedHardware,
     registry: &ComponentRegistry,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -176,10 +200,9 @@ fn validate_layout(
     let mut panel_rects = Vec::new();
 
     for pl in &project.layout.placements {
-        let Some(def) =
-            project
-                .layout
-                .resolve_definition(&pl.component_id, &project.hardware, registry)
+        let Some(def) = project
+            .layout
+            .resolve_definition(&pl.component_id, hardware, registry)
         else {
             out.push(Diagnostic {
                 code: "LAY001".to_owned(),
@@ -195,13 +218,11 @@ fn validate_layout(
             continue;
         };
 
-        let label = project
-            .layout
-            .resolve_label(&pl.component_id, &project.hardware);
+        let label = project.layout.resolve_label(&pl.component_id, hardware);
         if let Some(bounds) =
             project
                 .layout
-                .component_bounds_mm(&pl.component_id, &project.hardware, registry)
+                .component_bounds_mm(&pl.component_id, hardware, registry)
         {
             if !enc_bounds.contains_rect(&bounds) {
                 out.push(Diagnostic {
@@ -219,13 +240,15 @@ fn validate_layout(
                 });
             }
 
-            if def.mounting == MountingPlane::FrontPanel {
+            // Exclude SMD/under-keycap LEDs from mechanical front-panel overlap checks
+            // (real PCBs routinely co-locate per-key SK6812 LEDs underneath switches/keycaps!)
+            let is_led_only = def.has_led_emitters() && !def.has_midi_capabilities();
+            if def.mounting == MountingPlane::FrontPanel && !is_led_only {
                 panel_rects.push((pl.component_id.clone(), label, bounds.shrink(0.5)));
             }
         }
     }
 
-    // Warn on overlapping front-panel placements (skipping members of the same composite, e.g. LED under pad!)
     for i in 0..panel_rects.len() {
         for j in (i + 1)..panel_rects.len() {
             let (ref ida, ref la, ra) = panel_rects[i];
@@ -239,9 +262,12 @@ fn validate_layout(
                     code: "LAY003".to_owned(),
                     severity: Severity::Warning,
                     domain: DiagnosticDomain::PhysicalLayout,
-                    message: format!("Front-panel controls '{}' and '{}' overlap physically", la, lb),
+                    message: format!(
+                        "Front-panel controls '{}' and '{}' overlap physically",
+                        la, lb
+                    ),
                     hint: Some(
-                        "Adjust positions or group them into a Composite Control if intentionally co-located (e.g., LED under pad)."
+                        "Adjust positions or group them into a Composite Control if intentionally co-located."
                             .to_owned(),
                     ),
                     target: DiagnosticTarget::Component(ida.clone()),
@@ -250,10 +276,9 @@ fn validate_layout(
         }
     }
 
-    // Validate composite references
     for comp in &project.layout.composites {
         for member in &comp.member_components {
-            if project.hardware.component(member).is_none() {
+            if hardware.component(member).is_none() {
                 out.push(Diagnostic {
                     code: "LAY004".to_owned(),
                     severity: Severity::Error,
@@ -269,10 +294,9 @@ fn validate_layout(
         }
     }
 
-    // Inform about unplaced interactive KiCad controls
     let unplaced = project
         .layout
-        .unplaced_components(&project.hardware, registry, false);
+        .unplaced_components(hardware, registry, false);
     if !unplaced.is_empty() {
         out.push(Diagnostic {
             code: "LAY005".to_owned(),

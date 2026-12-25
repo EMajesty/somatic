@@ -84,7 +84,7 @@ impl SpatialLedEngine {
     ) -> Vec<EvaluatedLed> {
         let emitters = project
             .layout
-            .world_led_emitters(&project.hardware, registry);
+            .world_led_emitters_in_system(&project.system, registry);
         let brightness = project
             .runtime
             .device_prefs

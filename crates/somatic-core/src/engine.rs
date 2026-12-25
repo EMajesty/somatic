@@ -800,7 +800,7 @@ fn get_float_param(
     }
     if let Some(def) = project
         .layout
-        .resolve_definition(cid, &project.hardware, registry)
+        .resolve_definition_in_system(cid, &project.system, registry)
         && let Some(ParamValue::Float(v)) = def.default_param(key)
     {
         return *v;
@@ -820,7 +820,7 @@ fn get_bool_param(
     }
     if let Some(def) = project
         .layout
-        .resolve_definition(cid, &project.hardware, registry)
+        .resolve_definition_in_system(cid, &project.system, registry)
         && let Some(ParamValue::Bool(v)) = def.default_param(key)
     {
         return *v;
@@ -840,7 +840,7 @@ fn get_enum_param(
     }
     if let Some(def) = project
         .layout
-        .resolve_definition(cid, &project.hardware, registry)
+        .resolve_definition_in_system(cid, &project.system, registry)
         && let Some(ParamValue::Enum(v)) = def.default_param(key)
     {
         return v.clone();

@@ -2,14 +2,14 @@
 	(version "E")
 	(design
 		(source "/home/emaj/git/somatic/examples/kicad/somatic-mini-pad/somatic-mini-pad.kicad_sch")
-		(date "2026-12-25T17:25:55")
+		(date "2026-12-25T18:00:23")
 		(tool "Eeschema 10.0.4")
 		(sheet
 			(number "1")
 			(name "/")
 			(tstamps "/")
 			(title_block
-				(title "Somatic Mini Pad — Compact RP2040 4-Pad + Encoder Controller")
+				(title "Somatic Mini Pad — Compact RP2040 Controller")
 				(company "Somatic Reference Design (somati.cc)")
 				(rev "1.0")
 				(date "2026-04-01")
@@ -255,7 +255,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "LED_SK6812_MINI")
-				(description "")
+				(description "SK6812MINI 3535 addressable RGB LED (1=DOUT, 2=VSS, 3=DIN, 4=VDD)")
 			)
 			(property
 				(name "Sheetname")
@@ -278,10 +278,10 @@
 							(num "4")
 						)
 						(pin
-							(num "1")
+							(num "3")
 						)
 						(pin
-							(num "3")
+							(num "1")
 						)
 						(pin
 							(num "2")
@@ -307,7 +307,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "LED_SK6812_MINI")
-				(description "")
+				(description "SK6812MINI 3535 addressable RGB LED (1=DOUT, 2=VSS, 3=DIN, 4=VDD)")
 			)
 			(property
 				(name "Sheetname")
@@ -330,10 +330,10 @@
 							(num "4")
 						)
 						(pin
-							(num "1")
+							(num "3")
 						)
 						(pin
-							(num "3")
+							(num "1")
 						)
 						(pin
 							(num "2")
@@ -359,7 +359,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "LED_SK6812_MINI")
-				(description "")
+				(description "SK6812MINI 3535 addressable RGB LED (1=DOUT, 2=VSS, 3=DIN, 4=VDD)")
 			)
 			(property
 				(name "Sheetname")
@@ -382,10 +382,10 @@
 							(num "4")
 						)
 						(pin
-							(num "1")
+							(num "3")
 						)
 						(pin
-							(num "3")
+							(num "1")
 						)
 						(pin
 							(num "2")
@@ -411,7 +411,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "LED_SK6812_MINI")
-				(description "")
+				(description "SK6812MINI 3535 addressable RGB LED (1=DOUT, 2=VSS, 3=DIN, 4=VDD)")
 			)
 			(property
 				(name "Sheetname")
@@ -434,10 +434,10 @@
 							(num "4")
 						)
 						(pin
-							(num "1")
+							(num "3")
 						)
 						(pin
-							(num "3")
+							(num "1")
 						)
 						(pin
 							(num "2")
@@ -465,7 +465,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "Encoder_EC11_Switch")
-				(description "")
+				(description "Alps EC11 quadrature rotary encoder with push switch")
 			)
 			(property
 				(name "Somatic_Label")
@@ -526,7 +526,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "FSR_Pad")
-				(description "")
+				(description "Force-sensitive resistor velocity/aftertouch pad (requires pull-down divider)")
 			)
 			(property
 				(name "Somatic_Label")
@@ -624,7 +624,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "Potentiometer_Rotary")
-				(description "")
+				(description "Single-gang linear rotary potentiometer")
 			)
 			(property
 				(name "Somatic_Label")
@@ -663,10 +663,10 @@
 		(comp
 			(ref "SW1")
 			(value "SW_Push")
-			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(footprint "Button_Switch_THT:SW_PUSH-12mm")
 			(fields
 				(field
-					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+					(name "Footprint") "Button_Switch_THT:SW_PUSH-12mm")
 				(field
 					(name "Datasheet")
 				)
@@ -677,7 +677,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "Button_Tactile")
-				(description "")
+				(description "Momentary tactile pushbutton switch")
 			)
 			(property
 				(name "Sheetname")
@@ -709,10 +709,10 @@
 		(comp
 			(ref "SW2")
 			(value "SW_Push")
-			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(footprint "Button_Switch_THT:SW_PUSH-12mm")
 			(fields
 				(field
-					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+					(name "Footprint") "Button_Switch_THT:SW_PUSH-12mm")
 				(field
 					(name "Datasheet")
 				)
@@ -723,7 +723,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "Button_Tactile")
-				(description "")
+				(description "Momentary tactile pushbutton switch")
 			)
 			(property
 				(name "Sheetname")
@@ -755,10 +755,10 @@
 		(comp
 			(ref "SW3")
 			(value "SW_Push")
-			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(footprint "Button_Switch_THT:SW_PUSH-12mm")
 			(fields
 				(field
-					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+					(name "Footprint") "Button_Switch_THT:SW_PUSH-12mm")
 				(field
 					(name "Datasheet")
 				)
@@ -769,7 +769,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "Button_Tactile")
-				(description "")
+				(description "Momentary tactile pushbutton switch")
 			)
 			(property
 				(name "Sheetname")
@@ -801,10 +801,10 @@
 		(comp
 			(ref "SW4")
 			(value "SW_Push")
-			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(footprint "Button_Switch_THT:SW_PUSH-12mm")
 			(fields
 				(field
-					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+					(name "Footprint") "Button_Switch_THT:SW_PUSH-12mm")
 				(field
 					(name "Datasheet")
 				)
@@ -815,7 +815,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "Button_Tactile")
-				(description "")
+				(description "Momentary tactile pushbutton switch")
 			)
 			(property
 				(name "Sheetname")
@@ -847,10 +847,10 @@
 		(comp
 			(ref "U1")
 			(value "RaspberryPi_Pico")
-			(footprint "Module:RPi_Pico_SMD_TH")
+			(footprint "Module:RaspberryPi_Pico_Common_THT")
 			(fields
 				(field
-					(name "Footprint") "Module:RPi_Pico_SMD_TH")
+					(name "Footprint") "Module:RaspberryPi_Pico_Common_THT")
 				(field
 					(name "Datasheet")
 				)
@@ -861,7 +861,7 @@
 			(libsource
 				(lib "Somatic")
 				(part "RaspberryPi_Pico")
-				(description "Raspberry Pi Pico RP2040 MCU module for Somatic MIDI controllers")
+				(description "Raspberry Pi Pico RP2040 MCU module (full 40-pin physical pinout)")
 			)
 			(property
 				(name "Sheetname")
@@ -887,6 +887,9 @@
 							(num "2")
 						)
 						(pin
+							(num "3")
+						)
+						(pin
 							(num "4")
 						)
 						(pin
@@ -897,6 +900,9 @@
 						)
 						(pin
 							(num "7")
+						)
+						(pin
+							(num "8")
 						)
 						(pin
 							(num "9")
@@ -911,6 +917,9 @@
 							(num "12")
 						)
 						(pin
+							(num "13")
+						)
+						(pin
 							(num "14")
 						)
 						(pin
@@ -923,49 +932,73 @@
 							(num "17")
 						)
 						(pin
+							(num "18")
+						)
+						(pin
 							(num "19")
 						)
 						(pin
 							(num "20")
 						)
 						(pin
-							(num "21")
+							(num "40")
 						)
 						(pin
-							(num "22")
+							(num "39")
 						)
 						(pin
-							(num "24")
+							(num "38")
 						)
 						(pin
-							(num "25")
-						)
-						(pin
-							(num "26")
-						)
-						(pin
-							(num "27")
-						)
-						(pin
-							(num "29")
-						)
-						(pin
-							(num "31")
-						)
-						(pin
-							(num "32")
-						)
-						(pin
-							(num "34")
+							(num "37")
 						)
 						(pin
 							(num "36")
 						)
 						(pin
-							(num "40")
+							(num "35")
 						)
 						(pin
-							(num "38")
+							(num "34")
+						)
+						(pin
+							(num "33")
+						)
+						(pin
+							(num "32")
+						)
+						(pin
+							(num "31")
+						)
+						(pin
+							(num "30")
+						)
+						(pin
+							(num "29")
+						)
+						(pin
+							(num "28")
+						)
+						(pin
+							(num "27")
+						)
+						(pin
+							(num "26")
+						)
+						(pin
+							(num "25")
+						)
+						(pin
+							(num "24")
+						)
+						(pin
+							(num "23")
+						)
+						(pin
+							(num "22")
+						)
+						(pin
+							(num "21")
 						)
 					)
 				)
@@ -1038,19 +1071,19 @@
 		(libpart
 			(lib "Somatic")
 			(part "Button_Tactile")
+			(description "Momentary tactile pushbutton switch")
 			(fields
 				(field
 					(name "Reference") "SW")
 				(field
 					(name "Value") "Button_Tactile")
 				(field
-					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+					(name "Footprint") "Button_Switch_THT:SW_PUSH-12mm")
 				(field
 					(name "Datasheet")
 				)
 				(field
-					(name "Description")
-				)
+					(name "Description") "Momentary tactile pushbutton switch")
 				(field
 					(name "Somatic_Definition") "somatic.input.button")
 				(field
@@ -1078,6 +1111,7 @@
 		(libpart
 			(lib "Somatic")
 			(part "Encoder_EC11_Switch")
+			(description "Alps EC11 quadrature rotary encoder with push switch")
 			(fields
 				(field
 					(name "Reference") "ENC")
@@ -1089,8 +1123,7 @@
 					(name "Datasheet")
 				)
 				(field
-					(name "Description")
-				)
+					(name "Description") "Alps EC11 quadrature rotary encoder with push switch")
 				(field
 					(name "Somatic_Definition") "somatic.input.encoder")
 				(field
@@ -1133,6 +1166,7 @@
 		(libpart
 			(lib "Somatic")
 			(part "FSR_Pad")
+			(description "Force-sensitive resistor velocity/aftertouch pad (requires pull-down divider)")
 			(fields
 				(field
 					(name "Reference") "FSR")
@@ -1144,8 +1178,7 @@
 					(name "Datasheet")
 				)
 				(field
-					(name "Description")
-				)
+					(name "Description") "Force-sensitive resistor velocity/aftertouch pad (requires pull-down divider)")
 				(field
 					(name "Somatic_Definition") "somatic.input.fsr_pad")
 				(field
@@ -1173,6 +1206,7 @@
 		(libpart
 			(lib "Somatic")
 			(part "LED_SK6812_MINI")
+			(description "SK6812MINI 3535 addressable RGB LED (1=DOUT, 2=VSS, 3=DIN, 4=VDD)")
 			(fields
 				(field
 					(name "Reference") "D")
@@ -1184,8 +1218,7 @@
 					(name "Datasheet")
 				)
 				(field
-					(name "Description")
-				)
+					(name "Description") "SK6812MINI 3535 addressable RGB LED (1=DOUT, 2=VSS, 3=DIN, 4=VDD)")
 				(field
 					(name "Somatic_Definition") "somatic.output.sk6812")
 				(field
@@ -1197,29 +1230,30 @@
 			(pins
 				(pin
 					(num "1")
-					(name "VDD")
-					(type "power_in")
-				)
-				(pin
-					(num "2")
 					(name "DOUT")
 					(type "output")
 				)
 				(pin
-					(num "3")
+					(num "2")
 					(name "VSS")
 					(type "power_in")
 				)
 				(pin
-					(num "4")
+					(num "3")
 					(name "DIN")
 					(type "input")
+				)
+				(pin
+					(num "4")
+					(name "VDD")
+					(type "power_in")
 				)
 			)
 		)
 		(libpart
 			(lib "Somatic")
 			(part "Potentiometer_Rotary")
+			(description "Single-gang linear rotary potentiometer")
 			(fields
 				(field
 					(name "Reference") "RV")
@@ -1231,8 +1265,7 @@
 					(name "Datasheet")
 				)
 				(field
-					(name "Description")
-				)
+					(name "Description") "Single-gang linear rotary potentiometer")
 				(field
 					(name "Somatic_Definition") "somatic.input.potentiometer")
 				(field
@@ -1262,19 +1295,19 @@
 		(libpart
 			(lib "Somatic")
 			(part "RaspberryPi_Pico")
-			(description "Raspberry Pi Pico RP2040 MCU module for Somatic MIDI controllers")
-			(docs "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf")
+			(description "Raspberry Pi Pico RP2040 MCU module (full 40-pin physical pinout)")
 			(fields
 				(field
-					(name "Reference") "U")
+					(name "Reference") "A")
 				(field
 					(name "Value") "RaspberryPi_Pico")
 				(field
-					(name "Footprint") "Module:RPi_Pico_SMD_TH")
+					(name "Footprint") "Module:RaspberryPi_Pico_Common_THT")
 				(field
-					(name "Datasheet") "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf")
+					(name "Datasheet")
+				)
 				(field
-					(name "Description") "Raspberry Pi Pico RP2040 MCU module for Somatic MIDI controllers")
+					(name "Description") "Raspberry Pi Pico RP2040 MCU module (full 40-pin physical pinout)")
 				(field
 					(name "Somatic_Definition") "somatic.mcu.rp2040_pico")
 				(field
@@ -1290,6 +1323,11 @@
 					(num "2")
 					(name "GP1")
 					(type "bidirectional")
+				)
+				(pin
+					(num "3")
+					(name "GND")
+					(type "power_in")
 				)
 				(pin
 					(num "4")
@@ -1312,6 +1350,11 @@
 					(type "bidirectional")
 				)
 				(pin
+					(num "8")
+					(name "GND")
+					(type "passive")
+				)
+				(pin
 					(num "9")
 					(name "GP6")
 					(type "bidirectional")
@@ -1330,6 +1373,11 @@
 					(num "12")
 					(name "GP9")
 					(type "bidirectional")
+				)
+				(pin
+					(num "13")
+					(name "GND")
+					(type "passive")
 				)
 				(pin
 					(num "14")
@@ -1352,6 +1400,11 @@
 					(type "bidirectional")
 				)
 				(pin
+					(num "18")
+					(name "GND")
+					(type "passive")
+				)
+				(pin
 					(num "19")
 					(name "GP14")
 					(type "bidirectional")
@@ -1370,6 +1423,11 @@
 					(num "22")
 					(name "GP17")
 					(type "bidirectional")
+				)
+				(pin
+					(num "23")
+					(name "GND")
+					(type "passive")
 				)
 				(pin
 					(num "24")
@@ -1392,9 +1450,19 @@
 					(type "bidirectional")
 				)
 				(pin
+					(num "28")
+					(name "GND")
+					(type "passive")
+				)
+				(pin
 					(num "29")
 					(name "GP22")
 					(type "bidirectional")
+				)
+				(pin
+					(num "30")
+					(name "RUN")
+					(type "input")
 				)
 				(pin
 					(num "31")
@@ -1407,9 +1475,19 @@
 					(type "bidirectional")
 				)
 				(pin
+					(num "33")
+					(name "AGND")
+					(type "passive")
+				)
+				(pin
 					(num "34")
 					(name "GP28_ADC2")
 					(type "bidirectional")
+				)
+				(pin
+					(num "35")
+					(name "ADC_VREF")
+					(type "power_in")
 				)
 				(pin
 					(num "36")
@@ -1417,8 +1495,18 @@
 					(type "power_out")
 				)
 				(pin
+					(num "37")
+					(name "3V3_EN")
+					(type "input")
+				)
+				(pin
 					(num "38")
 					(name "GND")
+					(type "passive")
+				)
+				(pin
+					(num "39")
+					(name "VSYS")
 					(type "power_in")
 				)
 				(pin
@@ -1442,26 +1530,26 @@
 			(class "Default")
 			(node
 				(ref "D10")
-				(pin "1")
-				(pinfunction "VDD_1")
+				(pin "4")
+				(pinfunction "VDD_4")
 				(pintype "power_in")
 			)
 			(node
 				(ref "D11")
-				(pin "1")
-				(pinfunction "VDD_1")
+				(pin "4")
+				(pinfunction "VDD_4")
 				(pintype "power_in")
 			)
 			(node
 				(ref "D12")
-				(pin "1")
-				(pinfunction "VDD_1")
+				(pin "4")
+				(pinfunction "VDD_4")
 				(pintype "power_in")
 			)
 			(node
 				(ref "D13")
-				(pin "1")
-				(pinfunction "VDD_1")
+				(pin "4")
+				(pinfunction "VDD_4")
 				(pintype "power_in")
 			)
 			(node
@@ -1478,9 +1566,21 @@
 			)
 			(node
 				(ref "U1")
+				(pin "35")
+				(pinfunction "ADC_VREF_35")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U1")
 				(pin "36")
 				(pinfunction "3V3_36")
 				(pintype "power_out")
+			)
+			(node
+				(ref "U1")
+				(pin "39")
+				(pinfunction "VSYS_39")
+				(pintype "power_in")
 			)
 		)
 		(net
@@ -1562,8 +1662,8 @@
 			(class "Default")
 			(node
 				(ref "D10")
-				(pin "4")
-				(pinfunction "DIN_4")
+				(pin "3")
+				(pinfunction "DIN_3")
 				(pintype "input")
 			)
 			(node
@@ -1579,14 +1679,14 @@
 			(class "Default")
 			(node
 				(ref "D10")
-				(pin "2")
-				(pinfunction "DOUT_2")
+				(pin "1")
+				(pinfunction "DOUT_1")
 				(pintype "output")
 			)
 			(node
 				(ref "D11")
-				(pin "4")
-				(pinfunction "DIN_4")
+				(pin "3")
+				(pinfunction "DIN_3")
 				(pintype "input")
 			)
 		)
@@ -1596,14 +1696,14 @@
 			(class "Default")
 			(node
 				(ref "D11")
-				(pin "2")
-				(pinfunction "DOUT_2")
+				(pin "1")
+				(pinfunction "DOUT_1")
 				(pintype "output")
 			)
 			(node
 				(ref "D12")
-				(pin "4")
-				(pinfunction "DIN_4")
+				(pin "3")
+				(pinfunction "DIN_3")
 				(pintype "input")
 			)
 		)
@@ -1613,14 +1713,14 @@
 			(class "Default")
 			(node
 				(ref "D12")
-				(pin "2")
-				(pinfunction "DOUT_2")
+				(pin "1")
+				(pinfunction "DOUT_1")
 				(pintype "output")
 			)
 			(node
 				(ref "D13")
-				(pin "4")
-				(pinfunction "DIN_4")
+				(pin "3")
+				(pinfunction "DIN_3")
 				(pintype "input")
 			)
 		)
@@ -1807,26 +1907,26 @@
 			(class "Default")
 			(node
 				(ref "D10")
-				(pin "3")
-				(pinfunction "VSS_3")
+				(pin "2")
+				(pinfunction "VSS_2")
 				(pintype "power_in")
 			)
 			(node
 				(ref "D11")
-				(pin "3")
-				(pinfunction "VSS_3")
+				(pin "2")
+				(pinfunction "VSS_2")
 				(pintype "power_in")
 			)
 			(node
 				(ref "D12")
-				(pin "3")
-				(pinfunction "VSS_3")
+				(pin "2")
+				(pinfunction "VSS_2")
 				(pintype "power_in")
 			)
 			(node
 				(ref "D13")
-				(pin "3")
-				(pinfunction "VSS_3")
+				(pin "2")
+				(pinfunction "VSS_2")
 				(pintype "power_in")
 			)
 			(node
@@ -1854,24 +1954,107 @@
 			)
 			(node
 				(ref "U1")
+				(pin "3")
+				(pinfunction "GND_3")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U1")
 				(pin "38")
 				(pinfunction "GND_38")
-				(pintype "power_in")
+				(pintype "passive")
 			)
 		)
 		(net
 			(code "20")
-			(name "unconnected-(D13-DOUT-Pad2)")
+			(name "unconnected-(D13-DOUT-Pad1)")
 			(class "Default")
 			(node
 				(ref "D13")
-				(pin "2")
-				(pinfunction "DOUT_2")
+				(pin "1")
+				(pinfunction "DOUT_1")
 				(pintype "output+no_connect")
 			)
 		)
 		(net
 			(code "21")
+			(name "unconnected-(U1-3V3_EN-Pad37)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "37")
+				(pinfunction "3V3_EN_37")
+				(pintype "input+no_connect")
+			)
+		)
+		(net
+			(code "22")
+			(name "unconnected-(U1-AGND-Pad33)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "33")
+				(pinfunction "AGND_33")
+				(pintype "passive+no_connect")
+			)
+		)
+		(net
+			(code "23")
+			(name "unconnected-(U1-GND-Pad8)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "8")
+				(pinfunction "GND_8")
+				(pintype "passive+no_connect")
+			)
+		)
+		(net
+			(code "24")
+			(name "unconnected-(U1-GND-Pad13)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "13")
+				(pinfunction "GND_13")
+				(pintype "passive+no_connect")
+			)
+		)
+		(net
+			(code "25")
+			(name "unconnected-(U1-GND-Pad18)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "18")
+				(pinfunction "GND_18")
+				(pintype "passive+no_connect")
+			)
+		)
+		(net
+			(code "26")
+			(name "unconnected-(U1-GND-Pad23)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "23")
+				(pinfunction "GND_23")
+				(pintype "passive+no_connect")
+			)
+		)
+		(net
+			(code "27")
+			(name "unconnected-(U1-GND-Pad28)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "28")
+				(pinfunction "GND_28")
+				(pintype "passive+no_connect")
+			)
+		)
+		(net
+			(code "28")
 			(name "unconnected-(U1-GP8-Pad11)")
 			(class "Default")
 			(node
@@ -1882,7 +2065,7 @@
 			)
 		)
 		(net
-			(code "22")
+			(code "29")
 			(name "unconnected-(U1-GP9-Pad12)")
 			(class "Default")
 			(node
@@ -1893,7 +2076,7 @@
 			)
 		)
 		(net
-			(code "23")
+			(code "30")
 			(name "unconnected-(U1-GP10-Pad14)")
 			(class "Default")
 			(node
@@ -1904,7 +2087,7 @@
 			)
 		)
 		(net
-			(code "24")
+			(code "31")
 			(name "unconnected-(U1-GP11-Pad15)")
 			(class "Default")
 			(node
@@ -1915,7 +2098,7 @@
 			)
 		)
 		(net
-			(code "25")
+			(code "32")
 			(name "unconnected-(U1-GP12-Pad16)")
 			(class "Default")
 			(node
@@ -1926,7 +2109,7 @@
 			)
 		)
 		(net
-			(code "26")
+			(code "33")
 			(name "unconnected-(U1-GP13-Pad17)")
 			(class "Default")
 			(node
@@ -1937,7 +2120,7 @@
 			)
 		)
 		(net
-			(code "27")
+			(code "34")
 			(name "unconnected-(U1-GP14-Pad19)")
 			(class "Default")
 			(node
@@ -1948,7 +2131,7 @@
 			)
 		)
 		(net
-			(code "28")
+			(code "35")
 			(name "unconnected-(U1-GP15-Pad20)")
 			(class "Default")
 			(node
@@ -1959,7 +2142,7 @@
 			)
 		)
 		(net
-			(code "29")
+			(code "36")
 			(name "unconnected-(U1-GP16-Pad21)")
 			(class "Default")
 			(node
@@ -1970,7 +2153,7 @@
 			)
 		)
 		(net
-			(code "30")
+			(code "37")
 			(name "unconnected-(U1-GP17-Pad22)")
 			(class "Default")
 			(node
@@ -1981,7 +2164,7 @@
 			)
 		)
 		(net
-			(code "31")
+			(code "38")
 			(name "unconnected-(U1-GP18-Pad24)")
 			(class "Default")
 			(node
@@ -1992,7 +2175,7 @@
 			)
 		)
 		(net
-			(code "32")
+			(code "39")
 			(name "unconnected-(U1-GP19-Pad25)")
 			(class "Default")
 			(node
@@ -2003,7 +2186,7 @@
 			)
 		)
 		(net
-			(code "33")
+			(code "40")
 			(name "unconnected-(U1-GP20-Pad26)")
 			(class "Default")
 			(node
@@ -2014,7 +2197,7 @@
 			)
 		)
 		(net
-			(code "34")
+			(code "41")
 			(name "unconnected-(U1-GP21-Pad27)")
 			(class "Default")
 			(node
@@ -2025,7 +2208,7 @@
 			)
 		)
 		(net
-			(code "35")
+			(code "42")
 			(name "unconnected-(U1-GP22-Pad29)")
 			(class "Default")
 			(node
@@ -2036,7 +2219,7 @@
 			)
 		)
 		(net
-			(code "36")
+			(code "43")
 			(name "unconnected-(U1-GP28_ADC2-Pad34)")
 			(class "Default")
 			(node
@@ -2047,7 +2230,18 @@
 			)
 		)
 		(net
-			(code "37")
+			(code "44")
+			(name "unconnected-(U1-RUN-Pad30)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "30")
+				(pinfunction "RUN_30")
+				(pintype "input+no_connect")
+			)
+		)
+		(net
+			(code "45")
 			(name "unconnected-(U1-VBUS-Pad40)")
 			(class "Default")
 			(node

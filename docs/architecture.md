@@ -2,7 +2,7 @@
 
 > **Core Principle: KiCad defines the hardware; Somatic defines its behaviour.**
 
-Somatic is not an electronics design tool. KiCad schematics—processed through `kicad-cli` as the single authoritative electrical connectivity and ERC backend—define the controller hardware. Optional KiCad PCB files provide physical footprint placement and board outlines. Somatic derives hardware topology from a data-driven component registry, surfaces electrical ambiguities and ERC findings explicitly, and lets designers author surface layout, layered MIDI behaviour, bidirectional feedback, spatial LED effects, and interactive simulation.
+Somatic is not an electronics design tool. Independent KiCad schematics—processed through `kicad-cli` as the single authoritative electrical connectivity and ERC backend—define each board's hardware. Optional KiCad PCB files provide physical footprint placement and board outlines. For modular physical controllers built from multiple boards, Somatic instantiates board designs into physical placements and connects their board-to-board headers through explicit connector-to-connector harness assignments—resolving complete cross-board topology without introducing a manual pin-by-pin wiring editor.
 
 ---
 
@@ -12,23 +12,25 @@ Somatic is not an electronics design tool. KiCad schematics—processed through 
 somatic/
 ├── Cargo.toml                         # 5-crate Rust workspace
 ├── flake.nix                          # Reproducible Nix devShell (Rust + kicad-small) & package
-├── .github/workflows/ci.yml           # CI: KiCad 8 + fmt, clippy -D warnings, tests, release build
+├── .github/workflows/ci.yml           # Reproducible Nix CI: fmt, clippy -D warnings, tests + kicad-cli, release build
 ├── kicad/                             # Installable Somatic KiCad symbol library
-│   ├── Somatic.kicad_sym              # 12 controller symbols with Somatic_* metadata & std footprints
+│   ├── Somatic.kicad_sym              # 13 audited controller symbols with Somatic_* metadata & official KiCad footprints
 │   ├── sym-lib-table
 │   └── README.md
 ├── examples/
-│   ├── somatic-m1.somatic.json        # Reference v2.0.0 project imported from KiCad
+│   ├── somatic-modular.somatic.json   # Reference v3.0.0 modular multi-board project (3 designs, 4 instances, 3 harnesses)
+│   ├── somatic-m1.somatic.json        # Reference v3.0.0 hierarchical single-board project
 │   └── kicad/
-│       ├── somatic-m1/                # Hierarchical RP2040 controller (repeated channel_strip + 2 PCBs)
+│       ├── somatic-modular/           # 3 independent KiCad boards: brain, button-strip (x2), encoder-wing
+│       ├── somatic-m1/                # Hierarchical RP2040 controller (repeated channel_strip)
 │       └── somatic-mini-pad/          # Compact single-PCB RP2040 pad + encoder controller
 ├── docs/
 │   ├── architecture.md                # Architecture & domain boundaries
 │   └── kicad-convention.md            # Somatic KiCad library, metadata & validation reference
 └── crates/
-    ├── somatic-core/                  # Domain model, data-driven registry, derivation, hardened reimport, engine, LEDs, validation
+    ├── somatic-core/                  # Multi-board domain model, registry, derivation, reimport, engine, LEDs, validation
     ├── somatic-kicad/                 # Authoritative kicad-cli runner, .net/.erc.json & native .kicad_pcb parsers
-    ├── somatic-integrations/          # Neutral Controller IR & future firmware/live-device traits
+    ├── somatic-integrations/          # Neutral Controller IR (v0.3.0) & future firmware/live-device traits
     ├── somatic-midi/                  # MIDI message codec, midir live backend + virtual loopback monitor
     └── somatic-app/                   # Desktop egui/eframe + egui_dock studio
 ```
@@ -46,41 +48,39 @@ somatic-app ──▶ somatic-core
 
 ---
 
-## 2. Authoritative Hardware, Data-Driven Registry & Derived Topology
+## 2. Multi-Board Hardware System & Board-Qualified Identities (v3.0.0)
 
-Somatic v2 (`format_version: "2.0.0"`) separates every project into four clean sections linked strictly by stable `ComponentId`s (anchored to `Somatic_Id` or KiCad's hierarchical sheet/symbol UUID path):
+Somatic v3 (`format_version: "3.0.0"`) separates every project into four clean sections linked strictly by stable **board-qualified `ComponentId`s**:
 
 1. **`ComponentRegistry` (`somatic_core::library`)** *(Single source of truth)*:
-   - Declaratively defines every recognised hardware part via `ComponentDefinition`: KiCad symbol/footprint/value matchers, `PinRoleSpec` pin tables (required vs. optional roles), `CapabilitySpec` slots, `DriverPattern`, and `CircuitRequirements` (`requires_adc`, `requires_series_resistor`, `requires_divider_resistor`, `requires_i2c_pullups`, `requires_power_rails`, `supply_voltage_range_v`, `max_signal_voltage_v`).
-   - All topology derivation and electrical validation rules read directly from `ComponentRegistry` rather than hardcoding symbol names.
-2. **`hardware: ImportedHardware`** *(Authoritative, read-only)*:
-   - Imported KiCad schematic sources (`path`, `importer`, `title`, `revision`, `tool_version`, `sheet_count`, `sheet_paths`), electrical components (`reference`, `value`, `lib_id`, `footprint`, `kicad_uuid`, `kicad_path`, `unit_uuids`, `sheet_path`, `properties`, `pins`), electrical nets (including nominal rail `voltage_v`), and the latest KiCad `ErcReport`.
-   - Somatic never lets the user invent electrical components or manually edit MCU pin assignments or wiring nets.
-3. **`DerivedTopology`** *(Computed on demand, never manually edited)*:
-   - Deterministically derived by `somatic_core::derive_topology(&project.hardware, &registry)`:
-     - Validates required pins (floating required pins -> `HW090`), supply rails (`HW082`/`HW083`), and voltage domains (`HW080`/`HW081`).
-     - Identifies MCUs (e.g., RP2040 / Raspberry Pi Pico physical pin -> GPIO/ADC/I2C/SPI tables).
-     - Derives direct GPIO switches, bipartite diode-isolated switch matrices (`HW045`/`HW046`), direct & `CD74HC4067`-multiplexed ADC controls (pots, faders, FSR voltage dividers), quadrature encoders (direct or via `74HC165`), `74HC165` input & `74HC595` output shift-register chains, `TLC5947` SPI PWM LED drivers, `SK6812`/`WS2812B` addressable LED chains (tracing through optional series resistors), discrete indicator LEDs, and I2C buses (`SSD1306`, `IS31FL3731`).
-     - Reports unsupported, ambiguous, or electrically invalid circuits explicitly (`CircuitIssue`: `Error`, `Unsupported`, `Ambiguous`, `Warning`) instead of guessing.
+   - Declaratively defines every recognised hardware part via `ComponentDefinition`: KiCad symbol/footprint/value matchers, `PinRoleSpec` pin tables (prioritising explicit KiCad pin names over raw pin numbers when names carry meaning), `CapabilitySpec` slots, `DriverPattern` (including `LevelShifterBuffer` for `74AHCT125`), and `CircuitRequirements`.
+2. **`system: HardwareSystem` (`somatic_core::multiboard`)** *(Authoritative board schematics + explicit physical harnesses)*:
+   - **`designs: Vec<BoardDesign>`**: Each `BoardDesign` holds an independent KiCad schematic (`ImportedHardware`: components, nets, ERC report) plus an optional `PcbBoardTemplate` (board outline with `gr_arc` tessellation, mounting holes, and per-footprint local coordinates/rotations/layers).
+   - **`instances: Vec<BoardInstance>`**: Zero, one, or multiple physical instances of any `BoardDesign`. Each instance carries its own stable `BoardInstanceId`, `origin_mm`, `rotation_deg`, `orientation` (`TopUp`, `BottomUpFlipX`, `BottomUpFlipY`), and `enabled` flag.
+   - **Board-Qualified Identities**: When instantiated into the system electrical model, every component receives a deterministic identity:
+     - Single-instance projects with the default `"main"` instance preserve plain `<local_id>` (e.g. `kicad:10000001`) for ergonomic single-board workflows.
+     - Multi-board or named instances use `<instance_id>::<local_id>` (e.g. `strip_left::kicad:...` vs `strip_right::kicad:...`), guaranteeing collision-free layout, composite, and MIDI bindings across repeated copies of the same board design.
+   - **`harness_links: Vec<HarnessLink>`**: Explicit connector-to-connector cable assignments pairing connector `ref` on instance `A` with connector `ref` on instance `B` via `HarnessPinMapping` (`Direct1To1`, `Reversed`, or `Custom`), tagged with `HarnessVerificationStatus` (`Provisional` vs `Verified`).
+3. **`ResolvedSystemHardware` & `DerivedTopology`** *(Computed on demand, never manually edited)*:
+   - `project.resolve_hardware()` instantiates all enabled `BoardInstance`s and runs a Union-Find net merger across enabled `HarnessLink` endpoints.
+   - Power/ground rails on different boards **never merge implicitly by net name** — they merge only through explicit harness connector pins so reversed ribbon cables are caught deterministically as `HRN005` power-to-ground shorts!
+   - Every merged net records its `NetProvenance` (`SchematicAuthoritative`, `VerifiedHarness`, or `UnverifiedHarness`), and `DerivedTopology` propagates `via_unverified_harness` to affected chains, drivers, encoders, buses, and inputs while surfacing `HRN001` diagnostics for any provisional harness.
+   - `derive_topology` traces MCU GPIOs across **series damping/protection resistors** (e.g. 33Ω shared clock/load lines, 220Ω LED data lines) and **enabled level-shifter channels** (`74AHCT125`, checking `/OE` -> `HW084` and suppressing false `HW081` 3.3V→5V warnings), traces shift-register switch inputs across **resistive voltage dividers** (e.g. 5V→3.3V encoder push switches), orders `74HC165` chains in true serial transfer order (`D7..D0`) with `~CE` checking (`HW044`) and external header bit reporting, validates `TLC5947` `BLANK` & `IREF` (`HW073`), and preserves external tail connectors on cascaded addressable LED chains.
 4. **`layout: PhysicalLayout`**, **`behaviour: BehaviourConfig`**, **`runtime: RuntimeConfig`**:
-   - Enclosure geometry, zero/one/multiple optional `PcbAssembly` boards, `SurfacePlacement`s (`PcbImported` or `Manual`), software-only `VirtualControl`s, `CompositeControl`s strictly linking existing electrical components (auto-scoped per hierarchical sheet!), visual groups, MIDI layers/modifiers/bindings, bidirectional feedback, and spatial LED effects.
+   - Enclosure geometry, `SurfacePlacement`s (`PcbImported { instance_id, .. }` transformed through each instance's position/rotation/flip or `Manual` overrides), software-only `VirtualControl`s, `CompositeControl`s strictly linking existing electrical components, visual groups, MIDI layers/modifiers/bindings, bidirectional feedback, and spatial LED effects.
 
 ---
 
 ## 3. Authoritative `kicad-cli` Pipeline & Hardened Reimports
 
-### Schematic, Netlist, ERC & PCB Importers (`somatic-kicad`)
-
 - **Schematic Import (`.kicad_sch`)**:
-  - Invokes `kicad-cli sch export netlist --format kicadsexpr` and `kicad-cli sch erc --format json --severity-all` directly (configuring isolated temp XDG dirs so it works cleanly in headless CI and sandboxes).
-  - There is no redundant native `.kicad_sch` connectivity solver; KiCad itself resolves all hierarchical sheets, repeated sheet instances, global/local/hierarchical labels, power ports, buses, and multi-unit symbols.
-  - Pre-exported KiCad S-expression `.net` files (and sidecar `.erc.json` files) are directly importable when `kicad-cli` is not installed.
-  - `netlist.rs` extracts `(libparts ...)` pin definitions and default library properties, normalises KiCad 10 `pinfunction` names, preserves multi-unit space-separated UUIDs (`unit_uuids`), constructs full hierarchical `kicad_path`s, and classifies nominal DC power rail voltages (`+3V3` = 3.3V, `+5V`/`VBUS` = 5.0V, `GND` = 0.0V).
+  - Invokes `kicad-cli sch export netlist --format kicadsexpr` and `kicad-cli sch erc --format json --severity-all` directly with isolated temporary XDG directories so it runs reproducibly in headless CI and sandboxes.
+  - Pre-exported KiCad S-expression `.net` files (and sidecar `.erc.json` reports) remain directly importable without `kicad-cli`.
 - **Optional PCB Import (`.kicad_pcb`)**:
-  - Natively parses `.kicad_pcb` S-expressions for `Edge.Cuts` (`gr_rect`, `gr_line`, `gr_poly`), mounting holes, and footprints (`(at x y rot)`, full hierarchical `(path "/<sheet_uuid>/<sym_uuid>")`, `Reference`) into a `PcbAssembly`.
+  - Natively parses `.kicad_pcb` S-expressions into a `PcbBoardTemplate` (`Edge.Cuts` including `gr_rect`, `gr_line`, `gr_poly`, and 3-point `gr_arc` rounded corners; mounting holes; `F.Cu`/`B.Cu` footprint coordinates, rotations, and hierarchical `(path ...)` UUIDs).
+  - Applies cleanly across all physical `BoardInstance`s of the target `BoardDesign`, rejecting ambiguous leaf UUIDs and duplicate footprint matches explicitly.
 - **Hardened Reviewable Reimports (`somatic_core::reimport`)**:
-  - `plan_schematic_reimport` detects blocking **Conflicts** (duplicate `Somatic_Id`, duplicate reference designators), flags **Replaced** components (when the same stable identity changes `ComponentDefinition`, preserving explicit review instead of silently keeping mismatched bindings), and previews Added, Updated (preserving placements, groups, composites, and MIDI bindings across renames), and Removed items.
-  - `plan_pcb_import` resolves footprints strictly by: (1) exact hierarchical `kicad_path`, (2) unambiguous leaf UUID (explicitly rejected as `ambiguous_matches` if shared across repeated sheets!), (3) unambiguous unique Reference; duplicate footprints targeting the same component are explicitly flagged in `duplicate_footprints`.
+  - `plan_schematic_reimport` and `apply_schematic_reimport` operate per `BoardDesignId`, previewing Added, Updated, **Replaced**, Removed, and blocking **Conflicts**, then updating every physical `BoardInstance` of that design while preserving manual surface overrides, composites, groups, and MIDI bindings across reference renames.
 
 ---
 
@@ -98,5 +98,5 @@ All controller runtime simulation lives in `somatic_core::engine::ControllerEngi
 
 Somatic does not commit to a single firmware framework yet:
 
-- **`ControllerIr` & `FirmwareBackend`**: Compiles `DerivedTopology` + physical LED `(x_mm, y_mm)` maps + `BehaviourConfig` + `RuntimeConfig` into neutral JSON IR (`NeutralIrExportBackend`).
+- **`ControllerIr` (v0.3.0) & `FirmwareBackend`**: Compiles `DerivedTopology`, board/instance/harness provenance counts, physical LED `(x_mm, y_mm)` maps, `BehaviourConfig`, and `RuntimeConfig` into neutral JSON IR (`NeutralIrExportBackend`).
 - **`LiveDeviceProtocol` & `HardwareLearnSession`**: Trait boundaries for future live device sync, LED frame streaming, telemetry, and hardware-assisted learning.

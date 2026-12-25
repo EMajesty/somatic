@@ -6,7 +6,7 @@ use somatic_core::{
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-pub const CONTROLLER_IR_VERSION: &str = "0.2.0";
+pub const CONTROLLER_IR_VERSION: &str = "0.3.0";
 
 #[derive(Debug, Error)]
 pub enum IrCompileError {
@@ -43,6 +43,10 @@ pub struct ControllerIr {
     pub ir_version: String,
     pub project_name: String,
     pub enclosure_mm: [f32; 2],
+    pub board_design_count: usize,
+    pub board_instance_count: usize,
+    pub harness_link_count: usize,
+    pub unverified_harness_count: usize,
     pub derived_hardware: DerivedTopology,
     pub controls: Vec<IrControlDescriptor>,
     pub composites: Vec<CompositeControl>,
@@ -57,6 +61,7 @@ impl ControllerIr {
         registry: &ComponentRegistry,
         allow_validation_errors: bool,
     ) -> Result<(Self, ValidationReport), IrCompileError> {
+        let resolved = project.resolve_hardware();
         let (derived, report) = validate_project(project, registry);
         if !allow_validation_errors && !report.is_valid() {
             return Err(IrCompileError::ValidationFailed {
@@ -66,7 +71,7 @@ impl ControllerIr {
 
         let emitters = project
             .layout
-            .world_led_emitters(&project.hardware, registry);
+            .world_led_emitters(&resolved.hardware, registry);
 
         let mut led_map = Vec::new();
         for chain in &derived.led_chains {
@@ -93,7 +98,7 @@ impl ControllerIr {
         }
 
         let mut controls = Vec::new();
-        for comp in &project.hardware.components {
+        for comp in &resolved.hardware.components {
             let Some(def) = registry.get(comp.effective_definition_id()) else {
                 continue;
             };
@@ -132,6 +137,20 @@ impl ControllerIr {
                 project.layout.enclosure.width_mm,
                 project.layout.enclosure.height_mm,
             ],
+            board_design_count: project.system.designs.len(),
+            board_instance_count: project
+                .system
+                .instances
+                .iter()
+                .filter(|i| i.enabled)
+                .count(),
+            harness_link_count: project
+                .system
+                .harness_links
+                .iter()
+                .filter(|h| h.enabled)
+                .count(),
+            unverified_harness_count: report.unverified_harness_count(),
             derived_hardware: derived,
             controls,
             composites: project.layout.composites.clone(),
