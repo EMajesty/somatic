@@ -1,0 +1,22 @@
+[package]
+name = "somatic-midi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[features]
+default = ["live-midi"]
+live-midi = ["dep:midir"]
+
+[dependencies]
+somatic-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+midir = { workspace = true, optional = true }
+
+[lints]
+workspace = true

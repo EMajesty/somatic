@@ -1,0 +1,27 @@
+[package]
+name = "somatic-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[[bin]]
+name = "somatic"
+path = "src/main.rs"
+
+[dependencies]
+somatic-core.workspace = true
+somatic-integrations.workspace = true
+somatic-midi.workspace = true
+egui.workspace = true
+eframe.workspace = true
+egui_dock.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

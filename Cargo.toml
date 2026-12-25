@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/somatic-core",
+    "crates/somatic-integrations",
+    "crates/somatic-midi",
+    "crates/somatic-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/somatic-cc/somatic"
+homepage = "https://somati.cc"
+authors = ["Somatic Contributors"]
+
+[workspace.dependencies]
+somatic-core = { path = "crates/somatic-core" }
+somatic-integrations = { path = "crates/somatic-integrations" }
+somatic-midi = { path = "crates/somatic-midi" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+egui = "0.31"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui_dock = "0.16"
+rfd = "0.17"
+midir = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "allow", priority = -1 }

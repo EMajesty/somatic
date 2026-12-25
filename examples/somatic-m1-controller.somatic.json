@@ -1,0 +1,2638 @@
+{
+  "format_version": "1.0.0",
+  "metadata": {
+    "name": "Somatic M1 — Hybrid Performance Controller",
+    "author": "Somatic Reference Design (somati.cc)",
+    "description": "250x165mm DIY MIDI controller featuring 8 RGB velocity FSR pads, 4 illuminated rotary encoders, 4 channel strips (pot + 60mm fader), SSD1306 OLED, RP2040 MCU, CD74HC4067 analog mux, 74HC165 shift register chain, 2x2 transport matrix, and spatial WS2812B LED effects.",
+    "created_at": "2026-12-25T14:38:54.303490442Z",
+    "updated_at": "2026-12-25T14:38:54.303490442Z",
+    "tags": [
+      "rp2040",
+      "fsr",
+      "ws2812b",
+      "reference"
+    ]
+  },
+  "custom_definitions": [],
+  "layout": {
+    "enclosure": {
+      "width_mm": 250.0,
+      "height_mm": 165.0,
+      "corner_radius_mm": 5.0,
+      "material": "Bead-Blasted 6061 Aluminum (2.0mm)",
+      "mounting_holes": [
+        {
+          "label": "M3-TL",
+          "position_mm": {
+            "x": 6.0,
+            "y": 6.0
+          },
+          "diameter_mm": 3.2
+        },
+        {
+          "label": "M3-TR",
+          "position_mm": {
+            "x": 244.0,
+            "y": 6.0
+          },
+          "diameter_mm": 3.2
+        },
+        {
+          "label": "M3-BL",
+          "position_mm": {
+            "x": 6.0,
+            "y": 159.0
+          },
+          "diameter_mm": 3.2
+        },
+        {
+          "label": "M3-BR",
+          "position_mm": {
+            "x": 244.0,
+            "y": 159.0
+          },
+          "diameter_mm": 3.2
+        }
+      ]
+    },
+    "grid_pitch_mm": 5.0,
+    "snap_to_grid": true,
+    "snap_to_guides": true,
+    "components": [
+      {
+        "id": "cmp_enc_01",
+        "definition_id": "somatic.composite.illuminated_encoder",
+        "name": "ENC_CUTOFF",
+        "position_mm": {
+          "x": 28.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_encoders",
+        "notes": "Macro encoder 1 with 4-LED RGB halo ring"
+      },
+      {
+        "id": "cmp_enc_02",
+        "definition_id": "somatic.composite.illuminated_encoder",
+        "name": "ENC_RESO",
+        "position_mm": {
+          "x": 60.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_encoders",
+        "notes": "Macro encoder 2 with 4-LED RGB halo ring"
+      },
+      {
+        "id": "cmp_enc_03",
+        "definition_id": "somatic.composite.illuminated_encoder",
+        "name": "ENC_DRIVE",
+        "position_mm": {
+          "x": 92.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_encoders",
+        "notes": "Macro encoder 3 with 4-LED RGB halo ring"
+      },
+      {
+        "id": "cmp_enc_04",
+        "definition_id": "somatic.composite.illuminated_encoder",
+        "name": "ENC_DECAY",
+        "position_mm": {
+          "x": 124.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_encoders",
+        "notes": "Macro encoder 4 with 4-LED RGB halo ring"
+      },
+      {
+        "id": "cmp_oled_main",
+        "definition_id": "somatic.display.oled_128x64",
+        "name": "OLED_STATUS",
+        "position_mm": {
+          "x": 174.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_transport",
+        "notes": "Active layer, BPM, and last parameter readout"
+      },
+      {
+        "id": "cmp_btn_shift",
+        "definition_id": "somatic.composite.illuminated_button",
+        "name": "BTN_SHIFT",
+        "position_mm": {
+          "x": 210.0,
+          "y": 18.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_transport",
+        "notes": "Illuminated control button"
+      },
+      {
+        "id": "cmp_btn_layer",
+        "definition_id": "somatic.composite.illuminated_button",
+        "name": "BTN_LAYER",
+        "position_mm": {
+          "x": 230.0,
+          "y": 18.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_transport",
+        "notes": "Illuminated control button"
+      },
+      {
+        "id": "cmp_btn_play",
+        "definition_id": "somatic.composite.illuminated_button",
+        "name": "BTN_PLAY",
+        "position_mm": {
+          "x": 210.0,
+          "y": 36.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_transport",
+        "notes": "Illuminated control button"
+      },
+      {
+        "id": "cmp_btn_stop",
+        "definition_id": "somatic.composite.illuminated_button",
+        "name": "BTN_STOP",
+        "position_mm": {
+          "x": 230.0,
+          "y": 36.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_transport",
+        "notes": "Illuminated control button"
+      },
+      {
+        "id": "cmp_pad_01",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_KICK",
+        "position_mm": {
+          "x": 28.0,
+          "y": 76.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 36)"
+      },
+      {
+        "id": "cmp_pad_02",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_SNARE",
+        "position_mm": {
+          "x": 60.0,
+          "y": 76.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 38)"
+      },
+      {
+        "id": "cmp_pad_03",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_CLAP",
+        "position_mm": {
+          "x": 92.0,
+          "y": 76.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 39)"
+      },
+      {
+        "id": "cmp_pad_04",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_CHH",
+        "position_mm": {
+          "x": 124.0,
+          "y": 76.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 42)"
+      },
+      {
+        "id": "cmp_pad_05",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_TOM_L",
+        "position_mm": {
+          "x": 28.0,
+          "y": 110.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 45)"
+      },
+      {
+        "id": "cmp_pad_06",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_TOM_H",
+        "position_mm": {
+          "x": 60.0,
+          "y": 110.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 48)"
+      },
+      {
+        "id": "cmp_pad_07",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_OHH",
+        "position_mm": {
+          "x": 92.0,
+          "y": 110.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 46)"
+      },
+      {
+        "id": "cmp_pad_08",
+        "definition_id": "somatic.composite.rgb_fsr_pad",
+        "name": "PAD_CRASH",
+        "position_mm": {
+          "x": 124.0,
+          "y": 110.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_pads",
+        "notes": "Velocity-sensitive FSR pad (MIDI Note 49)"
+      },
+      {
+        "id": "cmp_pot_01",
+        "definition_id": "somatic.pot.rotary_16mm",
+        "name": "POT_PAN_1",
+        "position_mm": {
+          "x": 160.0,
+          "y": 66.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 1 pan / send potentiometer"
+      },
+      {
+        "id": "cmp_fdr_01",
+        "definition_id": "somatic.fader.linear_60mm",
+        "name": "FDR_CH1",
+        "position_mm": {
+          "x": 160.0,
+          "y": 118.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 1 60mm volume fader"
+      },
+      {
+        "id": "cmp_pot_02",
+        "definition_id": "somatic.pot.rotary_16mm",
+        "name": "POT_PAN_2",
+        "position_mm": {
+          "x": 182.0,
+          "y": 66.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 2 pan / send potentiometer"
+      },
+      {
+        "id": "cmp_fdr_02",
+        "definition_id": "somatic.fader.linear_60mm",
+        "name": "FDR_CH2",
+        "position_mm": {
+          "x": 182.0,
+          "y": 118.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 2 60mm volume fader"
+      },
+      {
+        "id": "cmp_pot_03",
+        "definition_id": "somatic.pot.rotary_16mm",
+        "name": "POT_PAN_3",
+        "position_mm": {
+          "x": 204.0,
+          "y": 66.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 3 pan / send potentiometer"
+      },
+      {
+        "id": "cmp_fdr_03",
+        "definition_id": "somatic.fader.linear_60mm",
+        "name": "FDR_CH3",
+        "position_mm": {
+          "x": 204.0,
+          "y": 118.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 3 60mm volume fader"
+      },
+      {
+        "id": "cmp_pot_04",
+        "definition_id": "somatic.pot.rotary_16mm",
+        "name": "POT_PAN_4",
+        "position_mm": {
+          "x": 226.0,
+          "y": 66.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 4 pan / send potentiometer"
+      },
+      {
+        "id": "cmp_fdr_04",
+        "definition_id": "somatic.fader.linear_60mm",
+        "name": "FDR_CH4",
+        "position_mm": {
+          "x": 226.0,
+          "y": 118.0
+        },
+        "rotation_deg": 0.0,
+        "locked": false,
+        "group_id": "grp_mixer",
+        "notes": "Channel 4 60mm volume fader"
+      },
+      {
+        "id": "cmp_mcu_rp2040",
+        "definition_id": "somatic.mcu.rp2040_pico",
+        "name": "U1_RP2040",
+        "position_mm": {
+          "x": 118.0,
+          "y": 146.0
+        },
+        "rotation_deg": 90.0,
+        "locked": false,
+        "group_id": null,
+        "notes": "Main USB-MIDI MCU mounted on rear carrier PCB"
+      },
+      {
+        "id": "cmp_mux_analog",
+        "definition_id": "somatic.mux.cd74hc4067",
+        "name": "U2_MUX16",
+        "position_mm": {
+          "x": 66.0,
+          "y": 146.0
+        },
+        "rotation_deg": 90.0,
+        "locked": false,
+        "group_id": null,
+        "notes": "16-ch analog multiplexer for pads, pots, and faders"
+      },
+      {
+        "id": "cmp_sr_encoders",
+        "definition_id": "somatic.sr.74hc165",
+        "name": "U3_SR165",
+        "position_mm": {
+          "x": 26.0,
+          "y": 146.0
+        },
+        "rotation_deg": 90.0,
+        "locked": false,
+        "group_id": null,
+        "notes": "Daisy-chained shift register for quadrature encoders"
+      }
+    ],
+    "groups": [
+      {
+        "id": "grp_encoders",
+        "name": "Macro Encoders",
+        "color": [
+          56,
+          189,
+          248
+        ]
+      },
+      {
+        "id": "grp_pads",
+        "name": "Velocity FSR Pads",
+        "color": [
+          251,
+          146,
+          60
+        ]
+      },
+      {
+        "id": "grp_mixer",
+        "name": "Channel Strip Mixer",
+        "color": [
+          52,
+          211,
+          153
+        ]
+      },
+      {
+        "id": "grp_transport",
+        "name": "Transport & Layers",
+        "color": [
+          167,
+          139,
+          250
+        ]
+      }
+    ]
+  },
+  "topology": {
+    "nodes": [
+      {
+        "id": "hw_rp2040_main",
+        "name": "RP2040 Main MCU",
+        "component_id": "cmp_mcu_rp2040",
+        "role": "mcu",
+        "part_model": "RP2040",
+        "pins": [
+          {
+            "name": "GP0",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "i2c"
+            ]
+          },
+          {
+            "name": "GP1",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "i2c"
+            ]
+          },
+          {
+            "name": "GP2",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "i2c",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP3",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "i2c",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP4",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "i2c",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP5",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "i2c",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP6",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "i2c"
+            ]
+          },
+          {
+            "name": "GP7",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "i2c"
+            ]
+          },
+          {
+            "name": "GP8",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "i2c"
+            ]
+          },
+          {
+            "name": "GP9",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "i2c"
+            ]
+          },
+          {
+            "name": "GP10",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "i2c",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP11",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "i2c",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP12",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP13",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "uart",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP14",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP15",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP16",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP17",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP18",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP19",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio",
+              "spi"
+            ]
+          },
+          {
+            "name": "GP20",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP21",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP22",
+            "capabilities": [
+              "gpio",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP26",
+            "capabilities": [
+              "gpio",
+              "adc",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP27",
+            "capabilities": [
+              "gpio",
+              "adc",
+              "pwm",
+              "pio"
+            ]
+          },
+          {
+            "name": "GP28",
+            "capabilities": [
+              "gpio",
+              "adc",
+              "pwm",
+              "pio"
+            ]
+          }
+        ],
+        "diagram_pos": [
+          280.0,
+          180.0
+        ]
+      },
+      {
+        "id": "hw_cd74hc4067_analog",
+        "name": "CD74HC4067 Analog Mux",
+        "component_id": "cmp_mux_analog",
+        "role": "multiplexer",
+        "part_model": "CD74HC4067",
+        "pins": [
+          {
+            "name": "C0",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C1",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C2",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C3",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C4",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C5",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C6",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C7",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C8",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C9",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C10",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C11",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C12",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C13",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C14",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "C15",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "SIG",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "S0",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "S1",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "S2",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          },
+          {
+            "name": "S3",
+            "capabilities": [
+              "gpio",
+              "adc"
+            ]
+          }
+        ],
+        "diagram_pos": [
+          560.0,
+          90.0
+        ]
+      },
+      {
+        "id": "hw_74hc165_encoders",
+        "name": "74HC165 Encoder SR",
+        "component_id": "cmp_sr_encoders",
+        "role": "shift_register_in",
+        "part_model": "74HC165",
+        "pins": [
+          {
+            "name": "D0",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D1",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D2",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D3",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D4",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D5",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D6",
+            "capabilities": [
+              "gpio"
+            ]
+          },
+          {
+            "name": "D7",
+            "capabilities": [
+              "gpio"
+            ]
+          }
+        ],
+        "diagram_pos": [
+          560.0,
+          270.0
+        ]
+      }
+    ],
+    "pin_assignments": [
+      {
+        "id": "pa_pad_01",
+        "component_id": "cmp_pad_01",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C0",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_02",
+        "component_id": "cmp_pad_02",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C1",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_03",
+        "component_id": "cmp_pad_03",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C2",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_04",
+        "component_id": "cmp_pad_04",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C3",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_05",
+        "component_id": "cmp_pad_05",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C4",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_06",
+        "component_id": "cmp_pad_06",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C5",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_07",
+        "component_id": "cmp_pad_07",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C6",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pad_08",
+        "component_id": "cmp_pad_08",
+        "terminal": "FSR",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C7",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pot_01",
+        "component_id": "cmp_pot_01",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C8",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_fdr_01",
+        "component_id": "cmp_fdr_01",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C12",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pot_02",
+        "component_id": "cmp_pot_02",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C9",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_fdr_02",
+        "component_id": "cmp_fdr_02",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C13",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pot_03",
+        "component_id": "cmp_pot_03",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C10",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_fdr_03",
+        "component_id": "cmp_fdr_03",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C14",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_pot_04",
+        "component_id": "cmp_pot_04",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C11",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_fdr_04",
+        "component_id": "cmp_fdr_04",
+        "terminal": "WIPER",
+        "target_node": "hw_cd74hc4067_analog",
+        "target_pin": "C15",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_mux_SIG",
+        "component_id": "cmp_mux_analog",
+        "terminal": "SIG",
+        "target_node": "hw_rp2040_main",
+        "target_pin": "GP26",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": 12
+        }
+      },
+      {
+        "id": "pa_mux_S0",
+        "component_id": "cmp_mux_analog",
+        "terminal": "S0",
+        "target_node": "hw_rp2040_main",
+        "target_pin": "GP6",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": null
+        }
+      },
+      {
+        "id": "pa_mux_S1",
+        "component_id": "cmp_mux_analog",
+        "terminal": "S1",
+        "target_node": "hw_rp2040_main",
+        "target_pin": "GP7",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": null
+        }
+      },
+      {
+        "id": "pa_mux_S2",
+        "component_id": "cmp_mux_analog",
+        "terminal": "S2",
+        "target_node": "hw_rp2040_main",
+        "target_pin": "GP8",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": null
+        }
+      },
+      {
+        "id": "pa_mux_S3",
+        "component_id": "cmp_mux_analog",
+        "terminal": "S3",
+        "target_node": "hw_rp2040_main",
+        "target_pin": "GP9",
+        "electrical": {
+          "pull": "none",
+          "active_low": false,
+          "adc_bits": null
+        }
+      }
+    ],
+    "buses": [
+      {
+        "id": "bus_i2c0",
+        "name": "I2C0 Display Bus",
+        "protocol": {
+          "protocol": "i2c",
+          "clock_khz": 400
+        },
+        "host_node": "hw_rp2040_main",
+        "host_pins": {
+          "SCL": "GP5",
+          "SDA": "GP4"
+        },
+        "devices": [
+          {
+            "target_id": "cmp_oled_main",
+            "is_component": true,
+            "address_or_cs": "0x3C",
+            "label": "OLED_STATUS (SSD1306)"
+          }
+        ]
+      }
+    ],
+    "matrices": [
+      {
+        "id": "mtx_transport_2x2",
+        "name": "Transport 2x2 Switch Matrix",
+        "kind": "switch_matrix",
+        "host_node": "hw_rp2040_main",
+        "row_pins": [
+          "GP10",
+          "GP11"
+        ],
+        "col_pins": [
+          "GP12",
+          "GP13"
+        ],
+        "diode_direction": "col_to_row",
+        "cells": [
+          {
+            "row": 0,
+            "col": 0,
+            "component_id": "cmp_btn_shift",
+            "terminal": "SIG"
+          },
+          {
+            "row": 0,
+            "col": 1,
+            "component_id": "cmp_btn_layer",
+            "terminal": "SIG"
+          },
+          {
+            "row": 1,
+            "col": 0,
+            "component_id": "cmp_btn_play",
+            "terminal": "SIG"
+          },
+          {
+            "row": 1,
+            "col": 1,
+            "component_id": "cmp_btn_stop",
+            "terminal": "SIG"
+          }
+        ]
+      }
+    ],
+    "daisy_chains": [
+      {
+        "id": "chn_enc_165",
+        "name": "Encoder 74HC165 Chain (2x IC)",
+        "kind": "shift_register_in74_hc165",
+        "host_node": "hw_rp2040_main",
+        "data_pin": "GP16",
+        "clock_pin": "GP18",
+        "latch_pin": "GP17",
+        "chain_length": 16,
+        "entries": [
+          {
+            "index": 0,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "A"
+          },
+          {
+            "index": 1,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "B"
+          },
+          {
+            "index": 2,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "SW"
+          },
+          {
+            "index": 3,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "A"
+          },
+          {
+            "index": 4,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "B"
+          },
+          {
+            "index": 5,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "SW"
+          },
+          {
+            "index": 6,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "A"
+          },
+          {
+            "index": 7,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "B"
+          },
+          {
+            "index": 8,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "SW"
+          },
+          {
+            "index": 9,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "A"
+          },
+          {
+            "index": 10,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "B"
+          },
+          {
+            "index": 11,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "SW"
+          }
+        ]
+      },
+      {
+        "id": "chn_ws2812_spatial",
+        "name": "WS2812B Spatial LED Chain",
+        "kind": "addressable_led_ws2812",
+        "host_node": "hw_rp2040_main",
+        "data_pin": "GP2",
+        "clock_pin": null,
+        "latch_pin": null,
+        "chain_length": 28,
+        "entries": [
+          {
+            "index": 0,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "led_ring_0"
+          },
+          {
+            "index": 1,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "led_ring_1"
+          },
+          {
+            "index": 2,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "led_ring_2"
+          },
+          {
+            "index": 3,
+            "component_id": "cmp_enc_01",
+            "slot_or_terminal": "led_ring_3"
+          },
+          {
+            "index": 4,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "led_ring_0"
+          },
+          {
+            "index": 5,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "led_ring_1"
+          },
+          {
+            "index": 6,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "led_ring_2"
+          },
+          {
+            "index": 7,
+            "component_id": "cmp_enc_02",
+            "slot_or_terminal": "led_ring_3"
+          },
+          {
+            "index": 8,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "led_ring_0"
+          },
+          {
+            "index": 9,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "led_ring_1"
+          },
+          {
+            "index": 10,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "led_ring_2"
+          },
+          {
+            "index": 11,
+            "component_id": "cmp_enc_03",
+            "slot_or_terminal": "led_ring_3"
+          },
+          {
+            "index": 12,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "led_ring_0"
+          },
+          {
+            "index": 13,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "led_ring_1"
+          },
+          {
+            "index": 14,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "led_ring_2"
+          },
+          {
+            "index": 15,
+            "component_id": "cmp_enc_04",
+            "slot_or_terminal": "led_ring_3"
+          },
+          {
+            "index": 16,
+            "component_id": "cmp_btn_shift",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 17,
+            "component_id": "cmp_btn_layer",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 18,
+            "component_id": "cmp_btn_play",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 19,
+            "component_id": "cmp_btn_stop",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 20,
+            "component_id": "cmp_pad_01",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 21,
+            "component_id": "cmp_pad_02",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 22,
+            "component_id": "cmp_pad_03",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 23,
+            "component_id": "cmp_pad_04",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 24,
+            "component_id": "cmp_pad_05",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 25,
+            "component_id": "cmp_pad_06",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 26,
+            "component_id": "cmp_pad_07",
+            "slot_or_terminal": "rgb_led"
+          },
+          {
+            "index": 27,
+            "component_id": "cmp_pad_08",
+            "slot_or_terminal": "rgb_led"
+          }
+        ]
+      }
+    ]
+  },
+  "behaviour": {
+    "layers": [
+      {
+        "id": "layer_main",
+        "name": "Main Mix",
+        "color": [
+          56,
+          189,
+          248
+        ],
+        "description": "Channel mixer, drum pads, and primary macro encoders"
+      },
+      {
+        "id": "layer_perform",
+        "name": "Perform / Clips",
+        "color": [
+          251,
+          146,
+          60
+        ],
+        "description": "Clip launch grid and live performance macros"
+      },
+      {
+        "id": "layer_fx",
+        "name": "FX Send",
+        "color": [
+          167,
+          139,
+          250
+        ],
+        "description": "Reverb/delay sends and filter sweep controls"
+      }
+    ],
+    "modifiers": [
+      {
+        "id": "mod_shift",
+        "name": "Shift",
+        "description": "Hold for fine adjustment and secondary parameter mappings"
+      }
+    ],
+    "bindings": [
+      {
+        "component_id": "cmp_enc_01",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 16,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "encoder_ring_meter"
+          },
+          "on_color": [
+            56,
+            210,
+            255
+          ],
+          "off_color": [
+            16,
+            24,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_enc_01",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": "mod_shift",
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 48,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_01",
+        "slot_id": "rotary",
+        "layer_id": "layer_fx",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 2,
+          "cc": 70,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_01",
+        "slot_id": "push",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 24,
+          "min": 0,
+          "max": 127,
+          "mode": "momentary_toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_02",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 17,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "encoder_ring_meter"
+          },
+          "on_color": [
+            56,
+            210,
+            255
+          ],
+          "off_color": [
+            16,
+            24,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_enc_02",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": "mod_shift",
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 49,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_02",
+        "slot_id": "rotary",
+        "layer_id": "layer_fx",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 2,
+          "cc": 71,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_02",
+        "slot_id": "push",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 25,
+          "min": 0,
+          "max": 127,
+          "mode": "momentary_toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_03",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 18,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "encoder_ring_meter"
+          },
+          "on_color": [
+            56,
+            210,
+            255
+          ],
+          "off_color": [
+            16,
+            24,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_enc_03",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": "mod_shift",
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 50,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_03",
+        "slot_id": "rotary",
+        "layer_id": "layer_fx",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 2,
+          "cc": 72,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_03",
+        "slot_id": "push",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 26,
+          "min": 0,
+          "max": 127,
+          "mode": "momentary_toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_04",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 19,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "encoder_ring_meter"
+          },
+          "on_color": [
+            56,
+            210,
+            255
+          ],
+          "off_color": [
+            16,
+            24,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_enc_04",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": "mod_shift",
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 51,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_04",
+        "slot_id": "rotary",
+        "layer_id": "layer_fx",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 2,
+          "cc": 73,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_enc_04",
+        "slot_id": "push",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 27,
+          "min": 0,
+          "max": 127,
+          "mode": "momentary_toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_btn_shift",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "modifier_action",
+          "modifier_id": "mod_shift",
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "led_brightness"
+          },
+          "on_color": [
+            250,
+            204,
+            21
+          ],
+          "off_color": [
+            22,
+            26,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_btn_layer",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "layer_switch",
+          "target_layer": "layer_perform",
+          "mode": "toggle"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "led_brightness"
+          },
+          "on_color": [
+            167,
+            139,
+            250
+          ],
+          "off_color": [
+            22,
+            26,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_btn_play",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 1,
+          "note": 94,
+          "velocity": 127,
+          "mode": "toggle"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "led_brightness"
+          },
+          "on_color": [
+            52,
+            211,
+            153
+          ],
+          "off_color": [
+            22,
+            26,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_btn_stop",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 1,
+          "note": 93,
+          "velocity": 127,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "led_brightness"
+          },
+          "on_color": [
+            248,
+            113,
+            113
+          ],
+          "off_color": [
+            22,
+            26,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_01",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 36,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 36
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_01",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 60,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_02",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 38,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 38
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_02",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 61,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_03",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 39,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 39
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_03",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 62,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_04",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 42,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 42
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_04",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 63,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_05",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 45,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 45
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_05",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 64,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_06",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 48,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 48
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_06",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 65,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_07",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 46,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 46
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_07",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 66,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pad_08",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 49,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 49
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "cmp_pad_08",
+        "slot_id": "fsr",
+        "layer_id": "layer_perform",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 2,
+          "note": 67,
+          "velocity": 100,
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pot_01",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 10,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_fdr_01",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 7,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pot_02",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 11,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_fdr_02",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 8,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pot_03",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 12,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_fdr_03",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 9,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_pot_04",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 13,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "cmp_fdr_04",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 10,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      }
+    ],
+    "param_overrides": {}
+  },
+  "runtime": {
+    "effects": [
+      {
+        "id": "fx_enclosure_gradient",
+        "name": "Ambient Enclosure Gradient",
+        "enabled": true,
+        "kind": {
+          "kind": "spatial_gradient",
+          "shape": "linear",
+          "angle_deg": 18.0,
+          "center_mm": {
+            "x": 125.0,
+            "y": 82.5
+          },
+          "scale_mm": 260.0,
+          "drift_speed": 0.04
+        },
+        "palette": [
+          {
+            "position": 0.0,
+            "color": [
+              14,
+              52,
+              112
+            ]
+          },
+          {
+            "position": 0.5,
+            "color": [
+              16,
+              118,
+              134
+            ]
+          },
+          {
+            "position": 1.0,
+            "color": [
+              142,
+              64,
+              34
+            ]
+          }
+        ],
+        "blend_mode": "alpha",
+        "opacity": 0.55,
+        "target_group": null,
+        "trigger": {
+          "trigger": "continuous"
+        }
+      },
+      {
+        "id": "fx_horizon_wave",
+        "name": "Directional Horizon Wave",
+        "enabled": true,
+        "kind": {
+          "kind": "directional_wave",
+          "angle_deg": 32.0,
+          "wavelength_mm": 155.0,
+          "speed_mm_per_sec": 48.0,
+          "waveform": "sine"
+        },
+        "palette": [
+          {
+            "position": 0.0,
+            "color": [
+              0,
+              12,
+              32
+            ]
+          },
+          {
+            "position": 0.6,
+            "color": [
+              0,
+              198,
+              255
+            ]
+          },
+          {
+            "position": 1.0,
+            "color": [
+              255,
+              138,
+              48
+            ]
+          }
+        ],
+        "blend_mode": "add",
+        "opacity": 0.45,
+        "target_group": null,
+        "trigger": {
+          "trigger": "continuous"
+        }
+      },
+      {
+        "id": "fx_pad_ripple",
+        "name": "Pad Strike Ripple",
+        "enabled": true,
+        "kind": {
+          "kind": "radial_ripple",
+          "origin_mm": {
+            "x": 76.0,
+            "y": 95.0
+          },
+          "follow_trigger_position": true,
+          "speed_mm_per_sec": 125.0,
+          "ring_width_mm": 24.0,
+          "decay_per_sec": 0.95,
+          "repeat_period_sec": null
+        },
+        "palette": [
+          {
+            "position": 0.0,
+            "color": [
+              255,
+              240,
+              160
+            ]
+          },
+          {
+            "position": 0.45,
+            "color": [
+              255,
+              112,
+              42
+            ]
+          },
+          {
+            "position": 1.0,
+            "color": [
+              144,
+              48,
+              255
+            ]
+          }
+        ],
+        "blend_mode": "add",
+        "opacity": 1.0,
+        "target_group": null,
+        "trigger": {
+          "trigger": "on_component_actuated",
+          "component_id": null
+        }
+      }
+    ],
+    "device_prefs": {
+      "preferred_midi_in": null,
+      "preferred_midi_out": null,
+      "global_brightness": 0.9,
+      "bpm": 124.0,
+      "default_layer": "layer_main"
+    }
+  }
+}
