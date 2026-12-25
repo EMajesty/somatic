@@ -1,19 +1,24 @@
 use crate::panels::{
     bottom_dock::{show_diagnostics_panel, show_integrations_panel, show_midi_monitor_panel},
     canvas_panel::show_canvas_panel,
+    components_panel::show_components_panel,
+    hardware_panel::show_hardware_panel,
     inspector_panel::show_inspector_panel,
-    library_panel::show_library_panel,
     spatial_led_panel::show_spatial_led_panel,
-    topology_panel::show_topology_panel,
 };
 use crate::state::{DockTab, SomaticApp, WorkspaceMode, build_default_dock_state};
 use crate::theme::{
     ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_ROSE, BG_PANEL, TEXT_MUTED,
     apply_engineering_theme, dock_style,
 };
-use egui::{Key, Modifiers, RichText, Ui};
+use egui::{Key, RichText, Ui};
 use egui_dock::{DockArea, TabViewer};
-use somatic_core::{SomaticProject, Vec2Mm, build_example_somatic_m1};
+use somatic_core::{
+    HardwareEvent, SomaticProject, Vec2Mm, plan_pcb_import, plan_schematic_reimport,
+};
+use somatic_kicad::{
+    build_kicad_example_project, import_erc_path, import_pcb_path, import_schematic_path,
+};
 
 struct SomaticTabViewer<'a> {
     app: &'a mut SomaticApp,
@@ -28,9 +33,9 @@ impl TabViewer for SomaticTabViewer<'_> {
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {
         match *tab {
-            DockTab::Library => show_library_panel(self.app, ui),
+            DockTab::Components => show_components_panel(self.app, ui),
             DockTab::Canvas => show_canvas_panel(self.app, ui),
-            DockTab::Topology => show_topology_panel(self.app, ui),
+            DockTab::Hardware => show_hardware_panel(self.app, ui),
             DockTab::Inspector => show_inspector_panel(self.app, ui),
             DockTab::SpatialLed => show_spatial_led_panel(self.app, ui),
             DockTab::Diagnostics => show_diagnostics_panel(self.app, ui),
@@ -51,7 +56,6 @@ impl SomaticApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        // Avoid hijacking keyboard when a text field is focused
         if ctx.wants_keyboard_input() {
             return;
         }
@@ -73,12 +77,6 @@ impl SomaticApp {
                 actions.push("open");
             } else if cmd && i.key_pressed(Key::N) {
                 actions.push("new");
-            } else if cmd && i.key_pressed(Key::D) {
-                actions.push("duplicate");
-            } else if cmd && i.key_pressed(Key::C) {
-                actions.push("copy");
-            } else if cmd && i.key_pressed(Key::V) {
-                actions.push("paste");
             } else if cmd && i.key_pressed(Key::G) && !shift {
                 actions.push("group");
             } else if cmd && shift && i.key_pressed(Key::G) {
@@ -92,13 +90,13 @@ impl SomaticApp {
             } else if !cmd && i.key_pressed(Key::G) {
                 actions.push("toggle_snap");
             } else if !cmd && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
-                actions.push("delete");
+                actions.push("unplace");
             } else if !cmd && i.key_pressed(Key::Num1) {
                 actions.push("mode_design");
             } else if !cmd && i.key_pressed(Key::Num2) {
                 actions.push("mode_simulate");
             } else if !cmd && i.key_pressed(Key::Num3) {
-                actions.push("tab_topology");
+                actions.push("tab_hardware");
             } else if !cmd && i.key_pressed(Key::ArrowLeft) {
                 actions.push(if shift {
                     "nudge_left_fine"
@@ -131,9 +129,6 @@ impl SomaticApp {
                 "save_as" => self.action_save_as(),
                 "open" => self.action_open(),
                 "new" => self.action_new(),
-                "duplicate" => self.duplicate_selection(),
-                "copy" => self.copy_selection(),
-                "paste" => self.paste_clipboard(),
                 "group" => {
                     let ids = self.selected_components.clone();
                     let n = self.project.layout.groups.len() + 1;
@@ -151,9 +146,9 @@ impl SomaticApp {
                     self.selected_components = self
                         .project
                         .layout
-                        .components
+                        .placements
                         .iter()
-                        .map(|c| c.id.clone())
+                        .map(|p| p.component_id.clone())
                         .collect();
                 }
                 "rotate" => self.rotate_selection(90.0),
@@ -161,10 +156,10 @@ impl SomaticApp {
                 "toggle_snap" => {
                     self.project.layout.snap_to_grid = !self.project.layout.snap_to_grid;
                 }
-                "delete" => self.delete_selection(),
+                "unplace" => self.unplace_selection(),
                 "mode_design" => self.workspace_mode = WorkspaceMode::Design,
                 "mode_simulate" => self.workspace_mode = WorkspaceMode::Simulate,
-                "tab_topology" => self.focus_tab(DockTab::Topology),
+                "tab_hardware" => self.focus_tab(DockTab::Hardware),
                 "nudge_left" => self.nudge_selection(Vec2Mm::new(-step, 0.0)),
                 "nudge_right" => self.nudge_selection(Vec2Mm::new(step, 0.0)),
                 "nudge_up" => self.nudge_selection(Vec2Mm::new(0.0, -step)),
@@ -179,20 +174,16 @@ impl SomaticApp {
     }
 
     fn action_new(&mut self) {
-        let mut proj = SomaticProject::default();
-        proj.topology.nodes.push(somatic_core::HardwareNode::rp2040(
-            somatic_core::HardwareNodeId::new("hw_mcu_01"),
-            "RP2040 Main MCU",
-            None,
-            [260.0, 160.0],
-        ));
-        self.load_project(proj, None);
-        self.status_banner = Some("Created new blank controller project".to_owned());
+        self.load_project(SomaticProject::default(), None);
+        self.status_banner = Some(
+            "Created blank project — import a KiCad schematic (.kicad_sch / .net) to begin"
+                .to_owned(),
+        );
     }
 
     fn action_open(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Somatic Project", &["json"])
+            .add_filter("Somatic Project v2", &["json"])
             .pick_file()
         {
             match SomaticProject::load_from_path(&path) {
@@ -236,7 +227,7 @@ impl SomaticApp {
         );
         if let Some(path) = rfd::FileDialog::new()
             .set_file_name(default_name)
-            .add_filter("Somatic Project", &["json"])
+            .add_filter("Somatic Project v2", &["json"])
             .save_file()
         {
             match self.project.save_to_path(&path) {
@@ -247,6 +238,74 @@ impl SomaticApp {
                 }
                 Err(err) => {
                     self.status_banner = Some(format!("Save failed: {err}"));
+                }
+            }
+        }
+    }
+
+    fn action_import_schematic(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("KiCad Schematic / Netlist", &["kicad_sch", "net"])
+            .pick_file()
+        {
+            match import_schematic_path(&path, &self.registry, true) {
+                Ok(hw) => {
+                    let plan = plan_schematic_reimport(&self.project, hw, &self.registry);
+                    self.pending_schematic_reimport = Some(plan);
+                }
+                Err(err) => {
+                    self.status_banner = Some(format!("KiCad schematic import failed: {err}"));
+                }
+            }
+        }
+    }
+
+    fn action_import_pcb(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("KiCad PCB", &["kicad_pcb"])
+            .pick_file()
+        {
+            let next_x = self
+                .project
+                .layout
+                .assemblies
+                .iter()
+                .map(|a| a.origin_mm.x + a.board_size_mm.x + 8.0)
+                .fold(10.0f32, f32::max);
+            match import_pcb_path(&path, Vec2Mm::new(next_x, 10.0)) {
+                Ok(parsed) => {
+                    let plan = plan_pcb_import(
+                        &self.project,
+                        parsed.assembly,
+                        &parsed.footprints,
+                        &self.registry,
+                    );
+                    self.pending_pcb_import = Some((plan, false));
+                }
+                Err(err) => {
+                    self.status_banner = Some(format!("KiCad PCB import failed: {err}"));
+                }
+            }
+        }
+    }
+
+    fn action_load_erc(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("KiCad ERC JSON", &["json"])
+            .pick_file()
+        {
+            match import_erc_path(&path) {
+                Ok(report) => {
+                    let count = report.violations.len();
+                    self.apply_mutation("Load KiCad ERC report", |p| {
+                        p.hardware.erc_report = Some(report);
+                    });
+                    self.status_banner =
+                        Some(format!("Loaded KiCad ERC report ({count} violation(s))"));
+                    self.focus_tab(DockTab::Diagnostics);
+                }
+                Err(err) => {
+                    self.status_banner = Some(format!("ERC load failed: {err}"));
                 }
             }
         }
@@ -279,7 +338,7 @@ impl SomaticApp {
 
                     ui.menu_button("File", |ui| {
                         if ui
-                            .add(egui::Button::new("New Project").shortcut_text("Ctrl+N"))
+                            .add(egui::Button::new("New Blank Project").shortcut_text("Ctrl+N"))
                             .clicked()
                         {
                             self.action_new();
@@ -307,10 +366,32 @@ impl SomaticApp {
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Load Example: Somatic M1").clicked() {
-                            self.load_project(build_example_somatic_m1(), None);
+                        if ui
+                            .button("Load Reference KiCad Example (Somatic M1)")
+                            .clicked()
+                        {
+                            let proj = build_kicad_example_project(&self.registry);
+                            self.load_project(proj, None);
                             self.status_banner =
-                                Some("Loaded example project: Somatic M1".to_owned());
+                                Some("Loaded reference KiCad project: Somatic M1".to_owned());
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("KiCad", |ui| {
+                        if ui
+                            .button("Import / Reimport Schematic (.kicad_sch / .net)...")
+                            .clicked()
+                        {
+                            self.action_import_schematic();
+                            ui.close_menu();
+                        }
+                        if ui.button("Import PCB Assembly (.kicad_pcb)...").clicked() {
+                            self.action_import_pcb();
+                            ui.close_menu();
+                        }
+                        if ui.button("Load KiCad ERC Report (.erc.json)...").clicked() {
+                            self.action_load_erc();
                             ui.close_menu();
                         }
                     });
@@ -348,17 +429,10 @@ impl SomaticApp {
                         }
                         ui.separator();
                         if ui
-                            .add(egui::Button::new("Duplicate").shortcut_text("Ctrl+D"))
+                            .add(egui::Button::new("Unplace / Delete Virtual").shortcut_text("Del"))
                             .clicked()
                         {
-                            self.duplicate_selection();
-                            ui.close_menu();
-                        }
-                        if ui
-                            .add(egui::Button::new("Delete").shortcut_text("Del"))
-                            .clicked()
-                        {
-                            self.delete_selection();
+                            self.unplace_selection();
                             ui.close_menu();
                         }
                     });
@@ -366,8 +440,8 @@ impl SomaticApp {
                     ui.menu_button("Workspace", |ui| {
                         for tab in [
                             DockTab::Canvas,
-                            DockTab::Topology,
-                            DockTab::Library,
+                            DockTab::Hardware,
+                            DockTab::Components,
                             DockTab::Inspector,
                             DockTab::SpatialLed,
                             DockTab::Diagnostics,
@@ -388,7 +462,6 @@ impl SomaticApp {
 
                     ui.separator();
 
-                    // Active Project Title + Dirty marker
                     let dirty_mark = if self.dirty { " *" } else { "" };
                     ui.label(
                         RichText::new(format!("{}{}", self.project.metadata.name, dirty_mark))
@@ -396,7 +469,6 @@ impl SomaticApp {
                     );
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Validation status badge
                         let errs = self.validation.error_count();
                         let warns = self.validation.warning_count();
                         let (lbl, col) = if errs > 0 {
@@ -411,7 +483,7 @@ impl SomaticApp {
                                 false,
                                 RichText::new(lbl).monospace().size(11.0).color(col),
                             )
-                            .on_hover_text("Open Diagnostics panel")
+                            .on_hover_text("Open Diagnostics & KiCad ERC panel")
                             .clicked()
                         {
                             self.focus_tab(DockTab::Diagnostics);
@@ -419,17 +491,21 @@ impl SomaticApp {
 
                         ui.separator();
 
-                        // Active Layer indicator
                         let layer_name = self
                             .project
                             .behaviour
                             .layers
                             .iter()
-                            .find(|l| l.id == self.active_layer)
+                            .find(|l| l.id == self.engine.active_layer)
                             .map(|l| l.name.clone())
                             .unwrap_or_else(|| "Main".to_owned());
+                        let mod_str = if self.engine.active_modifiers.is_empty() {
+                            String::new()
+                        } else {
+                            " [SHIFT]".to_owned()
+                        };
                         ui.label(
-                            RichText::new(format!("LAYER: {layer_name}"))
+                            RichText::new(format!("LAYER: {layer_name}{mod_str}"))
                                 .monospace()
                                 .size(11.0)
                                 .color(ACCENT_CYAN),
@@ -437,6 +513,216 @@ impl SomaticApp {
                     });
                 });
             });
+    }
+
+    fn show_reimport_modals(&mut self, ctx: &egui::Context) {
+        // 1. Review Schematic Reimport Modal
+        if let Some(plan) = self.pending_schematic_reimport.clone() {
+            let mut apply_now = false;
+            let mut cancel_now = false;
+            egui::Window::new("Review KiCad Schematic Import / Reimport")
+                .collapsible(false)
+                .resizable(true)
+                .default_width(520.0)
+                .show(ctx, |ui| {
+                    if let Some(src) = plan.incoming_hardware.sources.first() {
+                        ui.label(
+                            RichText::new(format!("Source: {} ({})", src.path, src.importer))
+                                .monospace()
+                                .size(10.5)
+                                .color(ACCENT_CYAN),
+                        );
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("+{} Added", plan.added.len()))
+                                .strong()
+                                .color(ACCENT_EMERALD),
+                        );
+                        ui.label(
+                            RichText::new(format!("~{} Updated", plan.updated.len()))
+                                .strong()
+                                .color(ACCENT_CYAN),
+                        );
+                        ui.label(
+                            RichText::new(format!("-{} Removed", plan.removed.len()))
+                                .strong()
+                                .color(if plan.removed.is_empty() {
+                                    TEXT_MUTED
+                                } else {
+                                    ACCENT_ROSE
+                                }),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "Derived Issues: {}",
+                                plan.derived_preview.issues.len()
+                            ))
+                            .color(
+                                if plan.derived_preview.issues.is_empty() {
+                                    ACCENT_EMERALD
+                                } else {
+                                    ACCENT_AMBER
+                                },
+                            ),
+                        );
+                    });
+                    ui.add_space(4.0);
+
+                    egui::ScrollArea::vertical()
+                        .max_height(260.0)
+                        .show(ui, |ui| {
+                            for a in &plan.added {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "+ {} ({}) -> {}",
+                                        a.reference, a.value, a.definition_id
+                                    ))
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(ACCENT_EMERALD),
+                                );
+                            }
+                            for u in &plan.updated {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "~ {} -> {} (preserves placement={}, {} MIDI binding(s))",
+                                        u.old_reference,
+                                        u.new_reference,
+                                        u.preserved_placement,
+                                        u.preserved_bindings
+                                    ))
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(ACCENT_CYAN),
+                                );
+                            }
+                            for r in &plan.removed {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "- {} (placed={}, {} binding(s) will be removed)",
+                                        r.reference, r.had_placement, r.lost_bindings
+                                    ))
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(ACCENT_ROSE),
+                                );
+                            }
+                            for issue in &plan.derived_preview.issues {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "  [{}] {:?}: {}",
+                                        issue.code, issue.severity, issue.message
+                                    ))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(ACCENT_AMBER),
+                                );
+                            }
+                        });
+
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button("Apply Import (Preserves Stable Identities)")
+                            .clicked()
+                        {
+                            apply_now = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancel_now = true;
+                        }
+                    });
+                });
+
+            if apply_now {
+                if let Some(p) = self.pending_schematic_reimport.take() {
+                    self.commit_schematic_reimport(p);
+                }
+            } else if cancel_now {
+                self.pending_schematic_reimport = None;
+            }
+        }
+
+        // 2. Review PCB Assembly Import Modal
+        if let Some((plan, mut overwrite_manual)) = self.pending_pcb_import.clone() {
+            let mut apply_now = false;
+            let mut cancel_now = false;
+            let manual_conflicts = plan
+                .matched
+                .iter()
+                .filter(|m| m.was_manual_override)
+                .count();
+
+            egui::Window::new("Review KiCad PCB Assembly Import")
+                .collapsible(false)
+                .resizable(true)
+                .default_width(480.0)
+                .show(ctx, |ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "Assembly: {} ({:.1} × {:.1} mm, {} mounting holes)",
+                            plan.assembly.name,
+                            plan.assembly.board_size_mm.x,
+                            plan.assembly.board_size_mm.y,
+                            plan.assembly.mounting_holes.len()
+                        ))
+                        .monospace()
+                        .color(ACCENT_EMERALD),
+                    );
+                    ui.label(format!(
+                        "Matched {} schematic footprint(s); {} unmatched footprints.",
+                        plan.matched.len(),
+                        plan.unmatched_footprints.len()
+                    ));
+                    if manual_conflicts > 0 {
+                        ui.checkbox(
+                            &mut overwrite_manual,
+                            format!(
+                                "Overwrite {manual_conflicts} manually repositioned control(s) with PCB coordinates"
+                            ),
+                        );
+                    }
+                    ui.separator();
+                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                        for m in &plan.matched {
+                            let tag = if m.was_manual_override {
+                                " [MANUAL]"
+                            } else {
+                                ""
+                            };
+                            ui.label(
+                                RichText::new(format!(
+                                    "  {} -> ({:.1}, {:.1} mm) rot {:.0}°{}",
+                                    m.reference, m.new_pos_mm.x, m.new_pos_mm.y, m.new_rot_deg, tag
+                                ))
+                                .monospace()
+                                .size(10.0),
+                            );
+                        }
+                    });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if ui.button("Apply PCB Placement").clicked() {
+                            apply_now = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancel_now = true;
+                        }
+                    });
+                });
+
+            if apply_now {
+                if let Some((p, _)) = self.pending_pcb_import.take() {
+                    self.commit_pcb_import(p, overwrite_manual);
+                }
+            } else if cancel_now {
+                self.pending_pcb_import = None;
+            } else if let Some((_, ref mut flag)) = self.pending_pcb_import {
+                *flag = overwrite_manual;
+            }
+        }
     }
 
     fn show_status_bar(&mut self, ctx: &egui::Context) {
@@ -463,15 +749,11 @@ impl SomaticApp {
                     ui.separator();
                     ui.label(
                         RichText::new(format!(
-                            "Zoom: {:.0}%  |  Grid: {}mm ({})  |  Components: {}",
+                            "Zoom: {:.0}%  |  PCBs: {}  |  Placed: {}  |  KiCad Parts: {}",
                             self.viewport.zoom_px_per_mm * 25.0,
-                            self.project.layout.grid_pitch_mm,
-                            if self.project.layout.snap_to_grid {
-                                "SNAP"
-                            } else {
-                                "FREE"
-                            },
-                            self.project.layout.components.len()
+                            self.project.layout.assemblies.len(),
+                            self.project.layout.placements.len(),
+                            self.project.hardware.components.len()
                         ))
                         .monospace()
                         .size(10.5)
@@ -483,13 +765,11 @@ impl SomaticApp {
                     }
                 });
             });
-        let _ = Modifiers::NONE;
     }
 }
 
 impl eframe::App for SomaticApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Advance real-time Spatial LED animation clock
         let now = ctx.input(|i| i.time);
         let dt = self
             .last_frame_time
@@ -497,16 +777,14 @@ impl eframe::App for SomaticApp {
             .unwrap_or(1.0 / 60.0);
         self.last_frame_time = Some(now);
         self.led_runtime.advance(dt);
+        self.dispatch_engine_event(HardwareEvent::Tick { dt_sec: dt });
 
-        // Poll incoming MIDI events & trigger reactive LED feedback
         self.poll_midi_and_feedback();
-
-        // Handle keyboard shortcuts
         self.handle_shortcuts(ctx);
 
-        // Render chrome & dockable workspace
         self.show_top_bar(ctx);
         self.show_status_bar(ctx);
+        self.show_reimport_modals(ctx);
 
         let style = dock_style(&ctx.style());
         egui::CentralPanel::default()
@@ -523,7 +801,6 @@ impl eframe::App for SomaticApp {
                 self.dock_state = dock_state;
             });
 
-        // Keep spatial LED animation smooth at ~60fps when previewing
         if self.viewport.show_led_preview
             && (self.led_runtime.playing || !self.led_runtime.triggers.is_empty())
         {

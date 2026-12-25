@@ -3,40 +3,51 @@ use crate::ids::DefinitionId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ComponentCategory {
-    Input,
-    Output,
-    Controller,
-    Expander,
-    Driver,
-    Composite,
-    Custom,
+/// Well-known Somatic KiCad symbol property names for the future Somatic KiCad library.
+pub mod kicad_props {
+    pub const DEFINITION: &str = "Somatic_Definition";
+    pub const ROLE: &str = "Somatic_Role";
+    pub const ID: &str = "Somatic_Id";
+    pub const LABEL: &str = "Somatic_Label";
+    pub const COMPOSITE: &str = "Somatic_Composite";
+    pub const COMPOSITE_KIND: &str = "Somatic_Composite_Kind";
+    pub const PARAMS: &str = "Somatic_Params";
+    pub const PIN_MAP: &str = "Somatic_PinMap";
 }
 
-impl ComponentCategory {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComponentClass {
+    ControlInput,
+    ControlOutput,
+    Mcu,
+    Expander,
+    LedDriver,
+    SupportPassive,
+    VirtualControl,
+    Unclassified,
+}
+
+impl ComponentClass {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Input => "Inputs",
-            Self::Output => "Outputs",
-            Self::Controller => "MCUs",
-            Self::Expander => "Mux & Shift Regs",
-            Self::Driver => "LED Drivers",
-            Self::Composite => "Composites",
-            Self::Custom => "Custom",
+            Self::ControlInput => "Controls (Input)",
+            Self::ControlOutput => "Indicators & Displays",
+            Self::Mcu => "MCUs",
+            Self::Expander => "Expanders (SR / Mux)",
+            Self::LedDriver => "LED Drivers",
+            Self::SupportPassive => "Passives & Support",
+            Self::VirtualControl => "Virtual Controls",
+            Self::Unclassified => "Unclassified",
         }
     }
 
-    pub const ALL: [Self; 7] = [
-        Self::Input,
-        Self::Output,
-        Self::Composite,
-        Self::Controller,
-        Self::Expander,
-        Self::Driver,
-        Self::Custom,
-    ];
+    pub fn is_surface_control(self) -> bool {
+        matches!(
+            self,
+            Self::ControlInput | Self::ControlOutput | Self::VirtualControl
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +55,7 @@ impl ComponentCategory {
 pub enum MountingPlane {
     FrontPanel,
     InternalPcb,
+    VirtualOnly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +81,17 @@ pub enum DriverProtocol {
     OneWire,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassiveKind {
+    Resistor,
+    Capacitor,
+    Diode,
+    Connector,
+    PowerFlag,
+    MountingHole,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CapabilityKind {
@@ -87,7 +110,7 @@ pub enum CapabilityKind {
     },
     LedOutput {
         color_mode: LedColorMode,
-        emitter_count: u8,
+        addressable: bool,
     },
     DisplayOutput {
         width_px: u16,
@@ -96,8 +119,6 @@ pub enum CapabilityKind {
     },
     McuHost {
         architecture: String,
-        gpio_count: u16,
-        adc_channels: u8,
     },
     Multiplexer {
         channels: u8,
@@ -110,6 +131,9 @@ pub enum CapabilityKind {
     LedDriver {
         channels: u16,
         protocol: DriverProtocol,
+    },
+    SupportPassive {
+        passive_kind: PassiveKind,
     },
 }
 
@@ -135,20 +159,30 @@ impl CapabilityKind {
             Self::RotaryEncoder { .. } => "ENC",
             Self::PressureSensor { .. } => "FSR",
             Self::LedOutput {
+                addressable: true, ..
+            } => "WS2812",
+            Self::LedOutput {
                 color_mode: LedColorMode::Monochrome,
                 ..
             } => "LED",
-            Self::LedOutput { .. } => "RGB LED",
-            Self::DisplayOutput { .. } => "DISP",
+            Self::LedOutput { .. } => "RGB",
+            Self::DisplayOutput { .. } => "OLED",
             Self::McuHost { .. } => "MCU",
             Self::Multiplexer { .. } => "MUX",
-            Self::ShiftRegister { .. } => "SR",
+            Self::ShiftRegister {
+                direction: ShiftDirection::InputPiso,
+                ..
+            } => "SR-IN",
+            Self::ShiftRegister {
+                direction: ShiftDirection::OutputSipo,
+                ..
+            } => "SR-OUT",
             Self::LedDriver { .. } => "LED DRV",
+            Self::SupportPassive { .. } => "PASSIVE",
         }
     }
 }
 
-/// A named capability exposed by a component definition (or sub-element of a composite).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CapabilitySlot {
     pub id: String,
@@ -156,35 +190,6 @@ pub struct CapabilitySlot {
     pub kind: CapabilityKind,
     #[serde(default)]
     pub local_offset_mm: Vec2Mm,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TerminalKind {
-    DigitalIn,
-    DigitalOut,
-    AnalogIn,
-    PwmOut,
-    I2cSda,
-    I2cScl,
-    SpiMosi,
-    SpiMiso,
-    SpiSck,
-    SpiCs,
-    UartTx,
-    UartRx,
-    LedDataIn,
-    LedDataOut,
-    Power,
-    Ground,
-    GenericGpio,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TerminalSpec {
-    pub name: String,
-    pub kind: TerminalKind,
-    pub required: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -291,12 +296,60 @@ pub struct Footprint {
     pub led_emitters: Vec<LedEmitterSpec>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CompositeMemberSpec {
-    pub sub_id: String,
-    pub definition_id: DefinitionId,
-    pub local_offset_mm: Vec2Mm,
-    pub rotation_deg: f32,
+/// Declarative KiCad symbol recognition criteria for a `ComponentDefinition`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KicadMatchRules {
+    /// Explicit `Somatic_Role` aliases (e.g. `"button"`, `"encoder"`, `"ws2812b"`).
+    pub somatic_roles: Vec<String>,
+    /// Case-insensitive substrings matched against KiCad `lib_id` (e.g. `"Switch:SW_Push"`, `"somatic:encoder"`).
+    pub lib_id_patterns: Vec<String>,
+    /// Case-insensitive substrings matched against KiCad `Value` or `Footprint`.
+    pub value_or_footprint_patterns: Vec<String>,
+    /// Optional reference designator prefixes (only used as low-priority fallback).
+    pub ref_prefixes: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McuPinCap {
+    Gpio,
+    Adc,
+    Pwm,
+    I2c,
+    Spi,
+    Uart,
+    Pio,
+    Power,
+    Ground,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McuPinSpec {
+    pub physical_pin: String,
+    pub gpio_name: String,
+    pub aliases: Vec<String>,
+    pub adc_channel: Option<u8>,
+    pub capabilities: Vec<McuPinCap>,
+}
+
+impl McuPinSpec {
+    pub fn has(&self, cap: McuPinCap) -> bool {
+        self.capabilities.contains(&cap)
+    }
+
+    pub fn matches_pin(&self, pin_num: &str, pin_name: &str) -> bool {
+        let p_num = pin_num.trim().to_ascii_uppercase();
+        let p_name = pin_name.trim().to_ascii_uppercase();
+        if !p_num.is_empty() && self.physical_pin.eq_ignore_ascii_case(&p_num) {
+            return true;
+        }
+        if !p_name.is_empty() && self.gpio_name.eq_ignore_ascii_case(&p_name) {
+            return true;
+        }
+        self.aliases
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(&p_name) || a.eq_ignore_ascii_case(&p_num))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -304,29 +357,19 @@ pub struct ComponentDefinition {
     pub id: DefinitionId,
     pub name: String,
     pub short_name: String,
-    pub category: ComponentCategory,
+    pub class: ComponentClass,
     pub mounting: MountingPlane,
     pub description: String,
     pub footprint: Footprint,
     pub capabilities: Vec<CapabilitySlot>,
-    pub terminals: Vec<TerminalSpec>,
     pub params: Vec<ParamSchema>,
     #[serde(default)]
-    pub composite_members: Vec<CompositeMemberSpec>,
+    pub kicad_match: KicadMatchRules,
+    #[serde(default)]
+    pub mcu_pins: Vec<McuPinSpec>,
 }
 
 impl ComponentDefinition {
-    pub fn is_composite(&self) -> bool {
-        !self.composite_members.is_empty() || self.category == ComponentCategory::Composite
-    }
-
-    pub fn default_param(&self, key: &str) -> Option<&ParamValue> {
-        self.params
-            .iter()
-            .find(|p| p.key == key)
-            .map(|p| &p.default)
-    }
-
     pub fn has_midi_capabilities(&self) -> bool {
         self.capabilities
             .iter()
@@ -336,9 +379,45 @@ impl ComponentDefinition {
     pub fn has_led_emitters(&self) -> bool {
         !self.footprint.led_emitters.is_empty()
     }
+
+    pub fn is_virtual(&self) -> bool {
+        self.class == ComponentClass::VirtualControl
+    }
+
+    pub fn is_passive(&self) -> bool {
+        self.class == ComponentClass::SupportPassive
+    }
+
+    pub fn default_param(&self, key: &str) -> Option<&ParamValue> {
+        self.params
+            .iter()
+            .find(|p| p.key == key)
+            .map(|p| &p.default)
+    }
+
+    pub fn find_mcu_pin(&self, pin_num: &str, pin_name: &str) -> Option<&McuPinSpec> {
+        self.mcu_pins
+            .iter()
+            .find(|p| p.matches_pin(pin_num, pin_name))
+    }
 }
 
-/// Extensible registry of built-in and custom/composite component definitions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MatchSource {
+    SomaticMetadata,
+    KicadLibId,
+    ValueOrFootprint,
+    RefPrefix,
+    Unclassified,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymbolClassification {
+    pub definition_id: DefinitionId,
+    pub match_source: MatchSource,
+}
+
+/// Extensible, KiCad-aware registry of component definitions.
 #[derive(Clone, Debug, Default)]
 pub struct ComponentRegistry {
     definitions: BTreeMap<DefinitionId, ComponentDefinition>,
@@ -365,16 +444,151 @@ impl ComponentRegistry {
         self.definitions.values()
     }
 
-    pub fn by_category(&self, category: ComponentCategory) -> Vec<&ComponentDefinition> {
+    pub fn virtual_definitions(&self) -> Vec<&ComponentDefinition> {
         self.definitions
             .values()
-            .filter(|d| d.category == category)
+            .filter(|d| d.is_virtual())
             .collect()
     }
 
-    pub fn load_custom_definitions(&mut self, defs: &[ComponentDefinition]) {
-        for def in defs {
-            self.register(def.clone());
+    pub fn classifiable_hardware_definitions(&self) -> Vec<&ComponentDefinition> {
+        self.definitions
+            .values()
+            .filter(|d| !d.is_virtual())
+            .collect()
+    }
+
+    /// Classify an imported KiCad symbol using Somatic metadata first, then standard KiCad symbols.
+    /// Returns `somatic.unclassified` explicitly rather than guessing on unknown active parts.
+    pub fn classify_kicad_symbol(
+        &self,
+        lib_id: &str,
+        value: &str,
+        footprint: &str,
+        reference: &str,
+        properties: &BTreeMap<String, String>,
+    ) -> SymbolClassification {
+        // 1. Explicit Somatic_Definition property
+        if let Some(explicit_def) = properties
+            .get(kicad_props::DEFINITION)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            let id = DefinitionId::new(explicit_def);
+            if self.definitions.contains_key(&id) {
+                return SymbolClassification {
+                    definition_id: id,
+                    match_source: MatchSource::SomaticMetadata,
+                };
+            }
+        }
+
+        // 2. Explicit Somatic_Role property
+        if let Some(role) = properties
+            .get(kicad_props::ROLE)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        {
+            for def in self.definitions.values() {
+                if def
+                    .kicad_match
+                    .somatic_roles
+                    .iter()
+                    .any(|r| r.eq_ignore_ascii_case(&role))
+                {
+                    return SymbolClassification {
+                        definition_id: def.id.clone(),
+                        match_source: MatchSource::SomaticMetadata,
+                    };
+                }
+            }
+        }
+
+        let lib_lc = lib_id.to_ascii_lowercase();
+        let val_fp_lc = format!("{} {}", value, footprint).to_ascii_lowercase();
+
+        // 3. Specific lib_id match (longer/more specific pattern wins)
+        let mut best_lib: Option<(&ComponentDefinition, usize)> = None;
+        for def in self.definitions.values() {
+            for pat in &def.kicad_match.lib_id_patterns {
+                let pat_lc = pat.to_ascii_lowercase();
+                if lib_lc.contains(&pat_lc) && best_lib.is_none_or(|(_, len)| pat_lc.len() > len) {
+                    best_lib = Some((def, pat_lc.len()));
+                }
+            }
+        }
+        if let Some((def, _)) = best_lib {
+            // Refine generic Device:R_Potentiometer -> linear fader if value/footprint indicates slide/fader
+            if def.id.as_str() == "somatic.input.potentiometer"
+                && (val_fp_lc.contains("slide") || val_fp_lc.contains("fader"))
+            {
+                return SymbolClassification {
+                    definition_id: DefinitionId::new("somatic.input.fader"),
+                    match_source: MatchSource::ValueOrFootprint,
+                };
+            }
+            // Refine generic Device:R -> FSR if value/footprint says FSR
+            if def.id.as_str() == "somatic.passive.resistor" && val_fp_lc.contains("fsr") {
+                return SymbolClassification {
+                    definition_id: DefinitionId::new("somatic.input.fsr_pad"),
+                    match_source: MatchSource::ValueOrFootprint,
+                };
+            }
+            return SymbolClassification {
+                definition_id: def.id.clone(),
+                match_source: MatchSource::KicadLibId,
+            };
+        }
+
+        // 4. Value or Footprint match
+        let mut best_vf: Option<(&ComponentDefinition, usize)> = None;
+        for def in self.definitions.values() {
+            for pat in &def.kicad_match.value_or_footprint_patterns {
+                let pat_lc = pat.to_ascii_lowercase();
+                if val_fp_lc.contains(&pat_lc) && best_vf.is_none_or(|(_, len)| pat_lc.len() > len)
+                {
+                    best_vf = Some((def, pat_lc.len()));
+                }
+            }
+        }
+        if let Some((def, _)) = best_vf {
+            return SymbolClassification {
+                definition_id: def.id.clone(),
+                match_source: MatchSource::ValueOrFootprint,
+            };
+        }
+
+        // 5. Passive reference prefix fallback (R, C, D, J, H, #PWR)
+        let ref_upper = reference.trim().to_ascii_uppercase();
+        if ref_upper.starts_with("#PWR") || ref_upper.starts_with("#FLG") {
+            return SymbolClassification {
+                definition_id: DefinitionId::new("somatic.passive.power_flag"),
+                match_source: MatchSource::RefPrefix,
+            };
+        }
+        for def in self.definitions.values() {
+            if !def.is_passive() {
+                continue;
+            }
+            for pref in &def.kicad_match.ref_prefixes {
+                let pu = pref.to_ascii_uppercase();
+                if ref_upper.starts_with(&pu)
+                    && ref_upper[pu.len()..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_digit())
+                {
+                    return SymbolClassification {
+                        definition_id: def.id.clone(),
+                        match_source: MatchSource::RefPrefix,
+                    };
+                }
+            }
+        }
+
+        SymbolClassification {
+            definition_id: DefinitionId::new("somatic.unclassified"),
+            match_source: MatchSource::Unclassified,
         }
     }
 }
@@ -463,42 +677,113 @@ fn param_enum(
     }
 }
 
-fn term(name: &str, kind: TerminalKind, required: bool) -> TerminalSpec {
-    TerminalSpec {
-        name: name.to_owned(),
-        kind,
-        required,
+/// Complete Raspberry Pi Pico / RP2040 physical pin-to-GPIO capability table.
+pub fn rp2040_pico_pins() -> Vec<McuPinSpec> {
+    let mut pins = Vec::new();
+    let gpio_map: &[(u8, u8, Option<u8>)] = &[
+        (1, 0, None),
+        (2, 1, None),
+        (4, 2, None),
+        (5, 3, None),
+        (6, 4, None),
+        (7, 5, None),
+        (9, 6, None),
+        (10, 7, None),
+        (11, 8, None),
+        (12, 9, None),
+        (14, 10, None),
+        (15, 11, None),
+        (16, 12, None),
+        (17, 13, None),
+        (19, 14, None),
+        (20, 15, None),
+        (21, 16, None),
+        (22, 17, None),
+        (24, 18, None),
+        (25, 19, None),
+        (26, 20, None),
+        (27, 21, None),
+        (29, 22, None),
+        (31, 26, Some(0)),
+        (32, 27, Some(1)),
+        (34, 28, Some(2)),
+    ];
+
+    for &(phys, gp, adc) in gpio_map {
+        let mut caps = vec![McuPinCap::Gpio, McuPinCap::Pwm, McuPinCap::Pio];
+        let mut aliases = vec![format!("GPIO{gp}")];
+        if let Some(ch) = adc {
+            caps.push(McuPinCap::Adc);
+            aliases.push(format!("GP{gp}_ADC{ch}"));
+            aliases.push(format!("ADC{ch}"));
+        }
+        if matches!(gp, 0..=21 | 26 | 27) {
+            caps.push(McuPinCap::I2c);
+        }
+        if matches!(gp, 0..=19) {
+            caps.push(McuPinCap::Spi);
+        }
+        if matches!(gp, 0 | 1 | 4 | 5 | 8 | 9 | 12 | 13 | 16 | 17) {
+            caps.push(McuPinCap::Uart);
+        }
+        pins.push(McuPinSpec {
+            physical_pin: phys.to_string(),
+            gpio_name: format!("GP{gp}"),
+            aliases,
+            adc_channel: adc,
+            capabilities: caps,
+        });
     }
+
+    for gnd in [3, 8, 13, 18, 23, 28, 33, 38] {
+        pins.push(McuPinSpec {
+            physical_pin: gnd.to_string(),
+            gpio_name: "GND".to_owned(),
+            aliases: vec!["AGND".to_owned()],
+            adc_channel: None,
+            capabilities: vec![McuPinCap::Ground],
+        });
+    }
+    for (phys, name) in [(36, "3V3"), (39, "VSYS"), (40, "VBUS"), (35, "ADC_VREF")] {
+        pins.push(McuPinSpec {
+            physical_pin: phys.to_string(),
+            gpio_name: name.to_owned(),
+            aliases: vec![format!("+{name}")],
+            adc_channel: None,
+            capabilities: vec![McuPinCap::Power],
+        });
+    }
+    pins
 }
 
 pub fn builtin_definitions() -> Vec<ComponentDefinition> {
     vec![
-        // 1. Tactile Button
+        // 1. Tactile / Push Button
         ComponentDefinition {
-            id: DefinitionId::new("somatic.btn.tactile_12mm"),
-            name: "Tactile Button (12mm)".to_owned(),
+            id: DefinitionId::new("somatic.input.button"),
+            name: "Pushbutton Switch".to_owned(),
             short_name: "BTN".to_owned(),
-            category: ComponentCategory::Input,
+            class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description: "12x12mm square tactile switch with snap cap.".to_owned(),
+            description: "Momentary digital tactile, keyswitch, or arcade pushbutton.".to_owned(),
             footprint: Footprint {
-                width_mm: 12.0,
-                height_mm: 12.0,
+                width_mm: 13.0,
+                height_mm: 13.0,
                 outline: OutlineShape::Rect {
                     corner_radius_mm: 1.5,
                 },
                 primitives: vec![
                     FootprintPrimitive::Rect {
                         center_mm: Vec2Mm::ZERO,
-                        width_mm: 9.0,
-                        height_mm: 9.0,
+                        width_mm: 10.0,
+                        height_mm: 10.0,
                         corner_radius_mm: 1.2,
                         fill: Some([46, 52, 62]),
-                        stroke: Some([110, 122, 138]),
+                        stroke: Some([118, 130, 148]),
                     },
                     FootprintPrimitive::Circle {
                         center_mm: Vec2Mm::ZERO,
-                        radius_mm: 2.8,
+                        radius_mm: 3.0,
                         fill: Some([62, 70, 84]),
                         stroke: None,
                     },
@@ -511,89 +796,49 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 kind: CapabilityKind::DigitalInput { momentary: true },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("SIG", TerminalKind::DigitalIn, true),
-                term("GND", TerminalKind::Ground, false),
-            ],
-            params: vec![
-                param_int(
-                    "debounce_ms",
-                    "Debounce Time",
-                    "Digital switch debounce window",
-                    Some("ms"),
-                    1,
-                    50,
-                    8,
-                    Some("switch"),
-                ),
-                param_bool(
-                    "active_low",
-                    "Active Low",
-                    "Pull-up resistor with switch closing to GND",
-                    true,
-                    Some("switch"),
-                ),
-            ],
-            composite_members: vec![],
-        },
-        // 2. Arcade Button 24mm
-        ComponentDefinition {
-            id: DefinitionId::new("somatic.btn.arcade_24mm"),
-            name: "Arcade Button (24mm)".to_owned(),
-            short_name: "ARC".to_owned(),
-            category: ComponentCategory::Input,
-            mounting: MountingPlane::FrontPanel,
-            description: "Sanwa-style 24mm round panel-mount arcade pushbutton.".to_owned(),
-            footprint: Footprint {
-                width_mm: 27.0,
-                height_mm: 27.0,
-                outline: OutlineShape::Circle { diameter_mm: 27.0 },
-                primitives: vec![
-                    FootprintPrimitive::Circle {
-                        center_mm: Vec2Mm::ZERO,
-                        radius_mm: 13.5,
-                        fill: Some([36, 40, 48]),
-                        stroke: Some([112, 124, 140]),
-                    },
-                    FootprintPrimitive::Circle {
-                        center_mm: Vec2Mm::ZERO,
-                        radius_mm: 10.2,
-                        fill: Some([58, 66, 78]),
-                        stroke: Some([145, 160, 178]),
-                    },
-                ],
-                led_emitters: vec![],
-            },
-            capabilities: vec![CapabilitySlot {
-                id: "switch".to_owned(),
-                label: "Switch".to_owned(),
-                kind: CapabilityKind::DigitalInput { momentary: true },
-                local_offset_mm: Vec2Mm::ZERO,
-            }],
-            terminals: vec![
-                term("SIG", TerminalKind::DigitalIn, true),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![param_int(
                 "debounce_ms",
                 "Debounce Time",
-                "Switch debounce interval",
+                "Digital switch debounce window",
                 Some("ms"),
                 1,
                 50,
-                5,
+                8,
                 Some("switch"),
             )],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec![
+                    "button".to_owned(),
+                    "switch".to_owned(),
+                    "tactile".to_owned(),
+                    "key".to_owned(),
+                ],
+                lib_id_patterns: vec![
+                    "somatic:button".to_owned(),
+                    "switch:sw_push".to_owned(),
+                    "switch:sw_spst".to_owned(),
+                    "switch:sw_mec".to_owned(),
+                    "switch:sw_tact".to_owned(),
+                ],
+                value_or_footprint_patterns: vec![
+                    "sw_push".to_owned(),
+                    "tactile".to_owned(),
+                    "cherry_mx".to_owned(),
+                    "kailh".to_owned(),
+                    "arcade".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 3. Rotary Encoder EC11
+        // 2. Quadrature Rotary Encoder (+ Optional Push Switch)
         ComponentDefinition {
-            id: DefinitionId::new("somatic.enc.ec11"),
-            name: "EC11 Rotary Encoder".to_owned(),
+            id: DefinitionId::new("somatic.input.encoder"),
+            name: "Rotary Encoder (EC11)".to_owned(),
             short_name: "ENC".to_owned(),
-            category: ComponentCategory::Input,
+            class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description: "Endless quadrature rotary encoder with integrated push switch."
+            description: "Quadrature rotary encoder with optional integrated push switch."
                 .to_owned(),
             footprint: Footprint {
                 width_mm: 18.0,
@@ -609,7 +854,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             capabilities: vec![
                 CapabilitySlot {
                     id: "rotary".to_owned(),
-                    label: "Quadrature Rotation".to_owned(),
+                    label: "Rotation".to_owned(),
                     kind: CapabilityKind::RotaryEncoder {
                         detents_per_rev: 24,
                     },
@@ -622,17 +867,11 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                     local_offset_mm: Vec2Mm::ZERO,
                 },
             ],
-            terminals: vec![
-                term("A", TerminalKind::DigitalIn, true),
-                term("B", TerminalKind::DigitalIn, true),
-                term("SW", TerminalKind::DigitalIn, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![
                 param_int(
                     "steps_per_detent",
                     "Steps / Detent",
-                    "Quadrature pulses per physical detent",
+                    "Quadrature transitions per detent",
                     None,
                     1,
                     4,
@@ -642,7 +881,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 param_float(
                     "acceleration",
                     "Acceleration",
-                    "Velocity scaling factor for rapid turns",
+                    "Velocity multiplier for fast turns",
                     None,
                     1.0,
                     8.0,
@@ -658,17 +897,26 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                     Some("rotary"),
                 ),
             ],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["encoder".to_owned(), "rotary_encoder".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:encoder".to_owned(),
+                    "device:rotaryencoder".to_owned(),
+                    "rotary_encoder".to_owned(),
+                ],
+                value_or_footprint_patterns: vec!["ec11".to_owned(), "rotaryencoder".to_owned()],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 4. Rotary Potentiometer 16mm
+        // 3. Rotary Potentiometer
         ComponentDefinition {
-            id: DefinitionId::new("somatic.pot.rotary_16mm"),
-            name: "Rotary Potentiometer (16mm)".to_owned(),
+            id: DefinitionId::new("somatic.input.potentiometer"),
+            name: "Rotary Potentiometer".to_owned(),
             short_name: "POT".to_owned(),
-            category: ComponentCategory::Input,
+            class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description: "Linear 10kΩ B-taper rotary potentiometer with 16mm knob footprint."
-                .to_owned(),
+            description: "Analog rotary potentiometer wired as voltage divider to ADC.".to_owned(),
             footprint: Footprint {
                 width_mm: 18.0,
                 height_mm: 18.0,
@@ -689,11 +937,6 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("WIPER", TerminalKind::AnalogIn, true),
-                term("VCC", TerminalKind::Power, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![
                 param_enum(
                     "curve",
@@ -701,17 +944,6 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                     "Transfer curve from ADC reading to MIDI value",
                     &["linear", "logarithmic", "exponential", "s_curve"],
                     "linear",
-                    Some("wiper"),
-                ),
-                param_float(
-                    "smoothing",
-                    "EMA Smoothing",
-                    "Exponential moving average filter coefficient",
-                    None,
-                    0.0,
-                    0.95,
-                    0.05,
-                    0.25,
                     Some("wiper"),
                 ),
                 param_float(
@@ -733,28 +965,36 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                     Some("wiper"),
                 ),
             ],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["potentiometer".to_owned(), "pot".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:pot".to_owned(),
+                    "device:r_potentiometer".to_owned(),
+                ],
+                value_or_footprint_patterns: vec!["potentiometer".to_owned(), "rv09".to_owned()],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 5. Linear Fader 60mm
+        // 4. Linear Slide Fader
         ComponentDefinition {
-            id: DefinitionId::new("somatic.fader.linear_60mm"),
-            name: "Linear Fader (60mm Travel)".to_owned(),
+            id: DefinitionId::new("somatic.input.fader"),
+            name: "Linear Slide Fader".to_owned(),
             short_name: "FDR".to_owned(),
-            category: ComponentCategory::Input,
+            class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description: "60mm travel slide potentiometer with dust cover and fader cap."
-                .to_owned(),
+            description: "Linear slide potentiometer (45mm/60mm travel) wired to ADC.".to_owned(),
             footprint: Footprint {
                 width_mm: 16.0,
-                height_mm: 75.0,
+                height_mm: 65.0,
                 outline: OutlineShape::Rect {
                     corner_radius_mm: 2.0,
                 },
                 primitives: vec![FootprintPrimitive::FaderSlot {
                     center_mm: Vec2Mm::ZERO,
-                    length_mm: 60.0,
+                    length_mm: 52.0,
                     cap_width_mm: 12.0,
-                    cap_height_mm: 10.0,
+                    cap_height_mm: 9.0,
                 }],
                 led_emitters: vec![],
             },
@@ -767,64 +1007,68 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("WIPER", TerminalKind::AnalogIn, true),
-                term("VCC", TerminalKind::Power, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![
                 param_enum(
                     "curve",
                     "Taper Curve",
-                    "Audio or linear taper compensation",
-                    &["linear", "audio_log", "exponential"],
+                    "Linear or audio-log response curve",
+                    &["linear", "logarithmic", "exponential"],
                     "linear",
                     Some("wiper"),
                 ),
                 param_float(
-                    "smoothing",
-                    "Smoothing",
-                    "ADC noise smoothing factor",
-                    None,
+                    "deadzone_pct",
+                    "End Deadzone",
+                    "Endpoint deadzone percentage",
+                    Some("%"),
                     0.0,
-                    0.95,
-                    0.05,
-                    0.3,
+                    10.0,
+                    0.5,
+                    1.0,
                     Some("wiper"),
                 ),
                 param_bool(
                     "invert",
                     "Invert Travel",
-                    "Invert bottom-to-top travel",
+                    "Invert fader direction",
                     false,
                     Some("wiper"),
                 ),
             ],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["fader".to_owned(), "slider".to_owned()],
+                lib_id_patterns: vec!["somatic:fader".to_owned()],
+                value_or_footprint_patterns: vec![
+                    "slidepot".to_owned(),
+                    "fader".to_owned(),
+                    "pta45".to_owned(),
+                    "pta60".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 6. FSR Pad
+        // 5. FSR Velocity / Pressure Pad
         ComponentDefinition {
-            id: DefinitionId::new("somatic.fsr.pad_28mm"),
-            name: "FSR Pressure Pad (28mm)".to_owned(),
+            id: DefinitionId::new("somatic.input.fsr_pad"),
+            name: "FSR Pressure Pad".to_owned(),
             short_name: "FSR".to_owned(),
-            category: ComponentCategory::Input,
+            class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description:
-                "28x28mm silicone pad over force-sensitive resistor for velocity & pressure."
-                    .to_owned(),
+            description: "Force-sensitive resistor velocity & aftertouch pad.".to_owned(),
             footprint: Footprint {
-                width_mm: 28.0,
-                height_mm: 28.0,
+                width_mm: 26.0,
+                height_mm: 26.0,
                 outline: OutlineShape::Rect {
                     corner_radius_mm: 3.0,
                 },
                 primitives: vec![FootprintPrimitive::Rect {
                     center_mm: Vec2Mm::ZERO,
-                    width_mm: 24.0,
-                    height_mm: 24.0,
+                    width_mm: 22.0,
+                    height_mm: 22.0,
                     corner_radius_mm: 2.5,
                     fill: Some([44, 48, 58]),
-                    stroke: Some([118, 130, 148]),
+                    stroke: Some([120, 134, 154]),
                 }],
                 led_emitters: vec![],
             },
@@ -836,17 +1080,13 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("FSR", TerminalKind::AnalogIn, true),
-                term("VCC", TerminalKind::Power, false),
-            ],
             params: vec![
                 param_float(
                     "threshold",
                     "Trigger Threshold",
-                    "Minimum normalized force to trigger Note On",
+                    "Minimum normalized force to emit Note On",
                     None,
-                    0.01,
+                    0.02,
                     0.5,
                     0.01,
                     0.08,
@@ -855,7 +1095,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 param_enum(
                     "velocity_curve",
                     "Velocity Curve",
-                    "Mapping from strike peak to MIDI velocity",
+                    "Strike-to-velocity shaping curve",
                     &["linear", "soft", "hard", "exponential"],
                     "soft",
                     Some("fsr"),
@@ -863,21 +1103,31 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 param_bool(
                     "poly_aftertouch",
                     "Poly Aftertouch",
-                    "Emit continuous pressure after strike",
+                    "Emit pressure updates while pad is held",
                     true,
                     Some("fsr"),
                 ),
             ],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["fsr".to_owned(), "fsr_pad".to_owned(), "pad".to_owned()],
+                lib_id_patterns: vec!["somatic:fsr".to_owned(), "sensor:fsr".to_owned()],
+                value_or_footprint_patterns: vec![
+                    "fsr402".to_owned(),
+                    "fsr406".to_owned(),
+                    "fsr_pad".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 7. Single-color LED
+        // 6. Single-Color LED
         ComponentDefinition {
-            id: DefinitionId::new("somatic.led.5mm"),
-            name: "Indicator LED (5mm)".to_owned(),
+            id: DefinitionId::new("somatic.output.led"),
+            name: "Indicator LED".to_owned(),
             short_name: "LED".to_owned(),
-            category: ComponentCategory::Output,
+            class: ComponentClass::ControlOutput,
             mounting: MountingPlane::FrontPanel,
-            description: "5mm panel-mount monochrome indicator LED.".to_owned(),
+            description: "Single-color discrete indicator LED.".to_owned(),
             footprint: Footprint {
                 width_mm: 6.0,
                 height_mm: 6.0,
@@ -891,7 +1141,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 led_emitters: vec![LedEmitterSpec {
                     slot_id: "led".to_owned(),
                     local_offset_mm: Vec2Mm::ZERO,
-                    radius_mm: 2.4,
+                    radius_mm: 2.5,
                     color_mode: LedColorMode::Monochrome,
                     fixed_color: Some([255, 176, 46]),
                 }],
@@ -901,14 +1151,10 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 label: "Indicator LED".to_owned(),
                 kind: CapabilityKind::LedOutput {
                     color_mode: LedColorMode::Monochrome,
-                    emitter_count: 1,
+                    addressable: false,
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("ANODE", TerminalKind::PwmOut, true),
-                term("CATHODE", TerminalKind::Ground, false),
-            ],
             params: vec![param_float(
                 "max_brightness",
                 "Max Brightness",
@@ -920,16 +1166,22 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 0.85,
                 Some("led"),
             )],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["led".to_owned()],
+                lib_id_patterns: vec!["somatic:led".to_owned(), "device:led".to_owned()],
+                value_or_footprint_patterns: vec![],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 8. Addressable RGB LED (WS2812B)
+        // 7. Addressable RGB LED (WS2812B / SK6812)
         ComponentDefinition {
-            id: DefinitionId::new("somatic.led.ws2812b"),
-            name: "WS2812B Addressable RGB LED".to_owned(),
+            id: DefinitionId::new("somatic.output.ws2812b"),
+            name: "WS2812B / SK6812 RGB LED".to_owned(),
             short_name: "RGB".to_owned(),
-            category: ComponentCategory::Output,
+            class: ComponentClass::ControlOutput,
             mounting: MountingPlane::FrontPanel,
-            description: "5050 addressable RGB pixel for daisy-chained spatial lighting."
+            description: "Addressable 1-wire RGB pixel for daisy-chained spatial effects."
                 .to_owned(),
             footprint: Footprint {
                 width_mm: 6.0,
@@ -948,7 +1200,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 led_emitters: vec![LedEmitterSpec {
                     slot_id: "rgb_led".to_owned(),
                     local_offset_mm: Vec2Mm::ZERO,
-                    radius_mm: 2.4,
+                    radius_mm: 3.2,
                     color_mode: LedColorMode::Rgb,
                     fixed_color: None,
                 }],
@@ -958,34 +1210,47 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 label: "Addressable RGB".to_owned(),
                 kind: CapabilityKind::LedOutput {
                     color_mode: LedColorMode::Rgb,
-                    emitter_count: 1,
+                    addressable: true,
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("DIN", TerminalKind::LedDataIn, true),
-                term("DOUT", TerminalKind::LedDataOut, false),
-                term("5V", TerminalKind::Power, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![param_enum(
                 "color_order",
-                "Pixel Color Order",
-                "Wire byte order",
+                "Color Byte Order",
+                "Pixel protocol wire byte order",
                 &["GRB", "RGB", "GRBW"],
                 "GRB",
                 Some("rgb_led"),
             )],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec![
+                    "rgb_led".to_owned(),
+                    "ws2812b".to_owned(),
+                    "sk6812".to_owned(),
+                ],
+                lib_id_patterns: vec![
+                    "somatic:ws2812".to_owned(),
+                    "led:ws2812".to_owned(),
+                    "led:sk6812".to_owned(),
+                    "led:neopixel".to_owned(),
+                ],
+                value_or_footprint_patterns: vec![
+                    "ws2812".to_owned(),
+                    "sk6812".to_owned(),
+                    "neopixel".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 9. OLED Display 128x64
+        // 8. OLED Display SSD1306
         ComponentDefinition {
-            id: DefinitionId::new("somatic.display.oled_128x64"),
-            name: "OLED Display 0.96\" (128x64)".to_owned(),
+            id: DefinitionId::new("somatic.output.oled_ssd1306"),
+            name: "SSD1306 OLED Display (128×64)".to_owned(),
             short_name: "OLED".to_owned(),
-            category: ComponentCategory::Output,
+            class: ComponentClass::ControlOutput,
             mounting: MountingPlane::FrontPanel,
-            description: "SSD1306 I2C monochrome 128x64 graphic OLED module.".to_owned(),
+            description: "I2C graphic OLED status readout module.".to_owned(),
             footprint: Footprint {
                 width_mm: 27.0,
                 height_mm: 27.0,
@@ -1009,12 +1274,6 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("SDA", TerminalKind::I2cSda, true),
-                term("SCL", TerminalKind::I2cScl, true),
-                term("3V3", TerminalKind::Power, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![
                 param_enum(
                     "i2c_address",
@@ -1027,32 +1286,36 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 param_int(
                     "contrast",
                     "Contrast",
-                    "SSD1306 contrast register (0-255)",
+                    "Display contrast register",
                     None,
                     0,
                     255,
                     200,
                     Some("display"),
                 ),
-                param_bool(
-                    "flip_180",
-                    "Rotate 180°",
-                    "Flip framebuffer orientation",
-                    false,
-                    Some("display"),
-                ),
             ],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["display_oled".to_owned(), "oled".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:oled".to_owned(),
+                    "display_graphic:ssd1306".to_owned(),
+                    "ssd1306".to_owned(),
+                ],
+                value_or_footprint_patterns: vec!["ssd1306".to_owned(), "oled_128x64".to_owned()],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 10. MCU: RP2040 / Pico
+        // 9. MCU: RP2040 / Raspberry Pi Pico
         ComponentDefinition {
             id: DefinitionId::new("somatic.mcu.rp2040_pico"),
-            name: "RP2040 / Pi Pico MCU".to_owned(),
+            name: "RP2040 / Raspberry Pi Pico".to_owned(),
             short_name: "RP2040".to_owned(),
-            category: ComponentCategory::Controller,
+            class: ComponentClass::Mcu,
             mounting: MountingPlane::InternalPcb,
-            description: "Dual Cortex-M0+ MCU with PIO, USB-MIDI, 26 GPIO, 3x 12-bit ADC."
-                .to_owned(),
+            description:
+                "RP2040 microcontroller board with 26 GPIO, 3x 12-bit ADC, PIO & USB MIDI."
+                    .to_owned(),
             footprint: Footprint {
                 width_mm: 21.0,
                 height_mm: 51.0,
@@ -1069,89 +1332,127 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             },
             capabilities: vec![CapabilitySlot {
                 id: "mcu".to_owned(),
-                label: "RP2040 Host".to_owned(),
+                label: "RP2040 MCU".to_owned(),
                 kind: CapabilityKind::McuHost {
-                    architecture: "ARM Cortex-M0+ (RP2040)".to_owned(),
-                    gpio_count: 26,
-                    adc_channels: 3,
+                    architecture: "RP2040 (ARM Cortex-M0+)".to_owned(),
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("USB", TerminalKind::GenericGpio, false),
-                term("3V3", TerminalKind::Power, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
             params: vec![param_int(
                 "scan_rate_hz",
                 "Scan Rate",
-                "Control polling loop frequency",
+                "Hardware polling loop frequency",
                 Some("Hz"),
                 100,
                 4000,
                 1000,
                 Some("mcu"),
             )],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["mcu".to_owned(), "rp2040".to_owned(), "pico".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:rp2040".to_owned(),
+                    "mcu_module:raspberrypi_pico".to_owned(),
+                    "mcu_raspberrypi".to_owned(),
+                    "rp2040".to_owned(),
+                ],
+                value_or_footprint_patterns: vec![
+                    "raspberrypi_pico".to_owned(),
+                    "rp2040".to_owned(),
+                    "pico".to_owned(),
+                ],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: rp2040_pico_pins(),
         },
-        // 11. MCU: Teensy 4.1
+        // 10. Expander: 74HC165 Input Shift Register
         ComponentDefinition {
-            id: DefinitionId::new("somatic.mcu.teensy41"),
-            name: "Teensy 4.1 MCU".to_owned(),
-            short_name: "T4.1".to_owned(),
-            category: ComponentCategory::Controller,
+            id: DefinitionId::new("somatic.expander.74hc165"),
+            name: "74HC165 8-Bit Input Shift Register".to_owned(),
+            short_name: "165".to_owned(),
+            class: ComponentClass::Expander,
             mounting: MountingPlane::InternalPcb,
-            description: "600MHz i.MX RT1062 MCU with native USB MIDI and 18 ADC inputs."
-                .to_owned(),
+            description: "Daisy-chainable 8-bit PISO digital input shift register.".to_owned(),
             footprint: Footprint {
-                width_mm: 18.0,
-                height_mm: 61.0,
+                width_mm: 10.0,
+                height_mm: 20.0,
                 outline: OutlineShape::Rect {
-                    corner_radius_mm: 1.0,
+                    corner_radius_mm: 0.8,
                 },
                 primitives: vec![FootprintPrimitive::IcPackage {
                     center_mm: Vec2Mm::ZERO,
-                    width_mm: 16.0,
-                    height_mm: 58.0,
-                    pin_count: 48,
+                    width_mm: 8.5,
+                    height_mm: 18.0,
+                    pin_count: 16,
                 }],
                 led_emitters: vec![],
             },
             capabilities: vec![CapabilitySlot {
-                id: "mcu".to_owned(),
-                label: "Teensy 4.1 Host".to_owned(),
-                kind: CapabilityKind::McuHost {
-                    architecture: "ARM Cortex-M7 (IMXRT1062)".to_owned(),
-                    gpio_count: 42,
-                    adc_channels: 18,
+                id: "sr".to_owned(),
+                label: "8-Bit Input SR".to_owned(),
+                kind: CapabilityKind::ShiftRegister {
+                    bits: 8,
+                    direction: ShiftDirection::InputPiso,
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("3V3", TerminalKind::Power, false),
-                term("GND", TerminalKind::Ground, false),
-            ],
-            params: vec![param_int(
-                "scan_rate_hz",
-                "Scan Rate",
-                "Control polling frequency",
-                Some("Hz"),
-                100,
-                8000,
-                2000,
-                Some("mcu"),
-            )],
-            composite_members: vec![],
+            params: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["shift_register_in".to_owned(), "74hc165".to_owned()],
+                lib_id_patterns: vec!["74xx:74hc165".to_owned(), "74hc165".to_owned()],
+                value_or_footprint_patterns: vec!["74hc165".to_owned(), "74ls165".to_owned()],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // 12. Multiplexer: CD74HC4067
+        // 11. Expander: 74HC595 Output Shift Register
         ComponentDefinition {
-            id: DefinitionId::new("somatic.mux.cd74hc4067"),
-            name: "CD74HC4067 16-Ch Mux".to_owned(),
-            short_name: "MUX16".to_owned(),
-            category: ComponentCategory::Expander,
+            id: DefinitionId::new("somatic.expander.74hc595"),
+            name: "74HC595 8-Bit Output Shift Register".to_owned(),
+            short_name: "595".to_owned(),
+            class: ComponentClass::Expander,
             mounting: MountingPlane::InternalPcb,
-            description: "16-channel analog/digital multiplexer breakout (4 address lines + SIG)."
-                .to_owned(),
+            description: "Daisy-chainable 8-bit SIPO digital/LED output shift register.".to_owned(),
+            footprint: Footprint {
+                width_mm: 10.0,
+                height_mm: 20.0,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 0.8,
+                },
+                primitives: vec![FootprintPrimitive::IcPackage {
+                    center_mm: Vec2Mm::ZERO,
+                    width_mm: 8.5,
+                    height_mm: 18.0,
+                    pin_count: 16,
+                }],
+                led_emitters: vec![],
+            },
+            capabilities: vec![CapabilitySlot {
+                id: "sr".to_owned(),
+                label: "8-Bit Output SR".to_owned(),
+                kind: CapabilityKind::ShiftRegister {
+                    bits: 8,
+                    direction: ShiftDirection::OutputSipo,
+                },
+                local_offset_mm: Vec2Mm::ZERO,
+            }],
+            params: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["shift_register_out".to_owned(), "74hc595".to_owned()],
+                lib_id_patterns: vec!["74xx:74hc595".to_owned(), "74hc595".to_owned()],
+                value_or_footprint_patterns: vec!["74hc595".to_owned()],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
+        },
+        // 12. Expander: CD74HC4067 16-Ch Analog Multiplexer
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.expander.cd74hc4067"),
+            name: "CD74HC4067 16-Ch Analog Mux".to_owned(),
+            short_name: "MUX16".to_owned(),
+            class: ComponentClass::Expander,
+            mounting: MountingPlane::InternalPcb,
+            description: "16-channel analog/digital multiplexer.".to_owned(),
             footprint: Footprint {
                 width_mm: 18.0,
                 height_mm: 41.0,
@@ -1175,114 +1476,36 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("SIG", TerminalKind::AnalogIn, true),
-                term("S0", TerminalKind::DigitalOut, true),
-                term("S1", TerminalKind::DigitalOut, true),
-                term("S2", TerminalKind::DigitalOut, true),
-                term("S3", TerminalKind::DigitalOut, true),
-            ],
             params: vec![param_int(
                 "settle_us",
                 "Settling Time",
-                "Channel switch ADC settle delay",
+                "ADC channel switch settle delay",
                 Some("us"),
                 1,
                 100,
                 10,
                 Some("mux"),
             )],
-            composite_members: vec![],
-        },
-        // 13. Shift Register: 74HC165 (Input)
-        ComponentDefinition {
-            id: DefinitionId::new("somatic.sr.74hc165"),
-            name: "74HC165 8-Bit Input Shift Reg".to_owned(),
-            short_name: "165".to_owned(),
-            category: ComponentCategory::Expander,
-            mounting: MountingPlane::InternalPcb,
-            description: "Parallel-in serial-out 8-bit daisy-chainable digital input expander."
-                .to_owned(),
-            footprint: Footprint {
-                width_mm: 10.0,
-                height_mm: 20.0,
-                outline: OutlineShape::Rect {
-                    corner_radius_mm: 0.8,
-                },
-                primitives: vec![FootprintPrimitive::IcPackage {
-                    center_mm: Vec2Mm::ZERO,
-                    width_mm: 8.5,
-                    height_mm: 18.0,
-                    pin_count: 16,
-                }],
-                led_emitters: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["mux".to_owned(), "cd74hc4067".to_owned()],
+                lib_id_patterns: vec![
+                    "analog_switch:cd74hc4067".to_owned(),
+                    "cd74hc4067".to_owned(),
+                    "74hc4067".to_owned(),
+                ],
+                value_or_footprint_patterns: vec!["74hc4067".to_owned(), "cd74hc4067".to_owned()],
+                ref_prefixes: vec![],
             },
-            capabilities: vec![CapabilitySlot {
-                id: "sr".to_owned(),
-                label: "8-Bit PISO".to_owned(),
-                kind: CapabilityKind::ShiftRegister {
-                    bits: 8,
-                    direction: ShiftDirection::InputPiso,
-                },
-                local_offset_mm: Vec2Mm::ZERO,
-            }],
-            terminals: vec![
-                term("QH", TerminalKind::SpiMiso, true),
-                term("CLK", TerminalKind::SpiSck, true),
-                term("SH_LD", TerminalKind::DigitalOut, true),
-            ],
-            params: vec![],
-            composite_members: vec![],
+            mcu_pins: vec![],
         },
-        // 14. Shift Register: 74HC595 (Output)
+        // 13. LED Driver: IS31FL3731
         ComponentDefinition {
-            id: DefinitionId::new("somatic.sr.74hc595"),
-            name: "74HC595 8-Bit Output Shift Reg".to_owned(),
-            short_name: "595".to_owned(),
-            category: ComponentCategory::Expander,
-            mounting: MountingPlane::InternalPcb,
-            description:
-                "Serial-in parallel-out 8-bit daisy-chainable digital/LED output expander."
-                    .to_owned(),
-            footprint: Footprint {
-                width_mm: 10.0,
-                height_mm: 20.0,
-                outline: OutlineShape::Rect {
-                    corner_radius_mm: 0.8,
-                },
-                primitives: vec![FootprintPrimitive::IcPackage {
-                    center_mm: Vec2Mm::ZERO,
-                    width_mm: 8.5,
-                    height_mm: 18.0,
-                    pin_count: 16,
-                }],
-                led_emitters: vec![],
-            },
-            capabilities: vec![CapabilitySlot {
-                id: "sr".to_owned(),
-                label: "8-Bit SIPO".to_owned(),
-                kind: CapabilityKind::ShiftRegister {
-                    bits: 8,
-                    direction: ShiftDirection::OutputSipo,
-                },
-                local_offset_mm: Vec2Mm::ZERO,
-            }],
-            terminals: vec![
-                term("SER", TerminalKind::SpiMosi, true),
-                term("SRCLK", TerminalKind::SpiSck, true),
-                term("RCLK", TerminalKind::DigitalOut, true),
-            ],
-            params: vec![],
-            composite_members: vec![],
-        },
-        // 15. LED Driver: IS31FL3731
-        ComponentDefinition {
-            id: DefinitionId::new("somatic.drv.is31fl3731"),
+            id: DefinitionId::new("somatic.driver.is31fl3731"),
             name: "IS31FL3731 I2C LED Matrix Driver".to_owned(),
             short_name: "IS31".to_owned(),
-            category: ComponentCategory::Driver,
+            class: ComponentClass::LedDriver,
             mounting: MountingPlane::InternalPcb,
-            description: "144-LED charlieplexed PWM LED matrix driver over I2C.".to_owned(),
+            description: "144-LED PWM matrix driver over I2C.".to_owned(),
             footprint: Footprint {
                 width_mm: 18.0,
                 height_mm: 28.0,
@@ -1299,377 +1522,213 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             },
             capabilities: vec![CapabilitySlot {
                 id: "driver".to_owned(),
-                label: "144-Ch LED Driver".to_owned(),
+                label: "I2C LED Driver".to_owned(),
                 kind: CapabilityKind::LedDriver {
                     channels: 144,
                     protocol: DriverProtocol::I2c,
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
-            terminals: vec![
-                term("SDA", TerminalKind::I2cSda, true),
-                term("SCL", TerminalKind::I2cScl, true),
-            ],
-            params: vec![param_enum(
-                "i2c_address",
-                "I2C Address",
-                "7-bit I2C address",
-                &["0x74", "0x75", "0x76", "0x77"],
-                "0x74",
-                Some("driver"),
-            )],
-            composite_members: vec![],
-        },
-        // 16. LED Driver: TLC5947
-        ComponentDefinition {
-            id: DefinitionId::new("somatic.drv.tlc5947"),
-            name: "TLC5947 24-Ch SPI PWM Driver".to_owned(),
-            short_name: "TLC5947".to_owned(),
-            category: ComponentCategory::Driver,
-            mounting: MountingPlane::InternalPcb,
-            description: "24-channel 12-bit constant-current SPI PWM LED driver.".to_owned(),
-            footprint: Footprint {
-                width_mm: 20.0,
-                height_mm: 40.0,
-                outline: OutlineShape::Rect {
-                    corner_radius_mm: 1.0,
-                },
-                primitives: vec![FootprintPrimitive::IcPackage {
-                    center_mm: Vec2Mm::ZERO,
-                    width_mm: 18.0,
-                    height_mm: 38.0,
-                    pin_count: 32,
-                }],
-                led_emitters: vec![],
-            },
-            capabilities: vec![CapabilitySlot {
-                id: "driver".to_owned(),
-                label: "24-Ch PWM Driver".to_owned(),
-                kind: CapabilityKind::LedDriver {
-                    channels: 24,
-                    protocol: DriverProtocol::Spi,
-                },
-                local_offset_mm: Vec2Mm::ZERO,
-            }],
-            terminals: vec![
-                term("SIN", TerminalKind::SpiMosi, true),
-                term("SCLK", TerminalKind::SpiSck, true),
-                term("XLAT", TerminalKind::SpiCs, true),
-            ],
             params: vec![],
-            composite_members: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["led_driver".to_owned(), "is31fl3731".to_owned()],
+                lib_id_patterns: vec!["is31fl3731".to_owned()],
+                value_or_footprint_patterns: vec!["is31fl3731".to_owned()],
+                ref_prefixes: vec![],
+            },
+            mcu_pins: vec![],
         },
-        // === REUSABLE COMPOSITES ===
-        // 17. Illuminated Encoder (EC11 + Push + 4-LED RGB Halo Ring)
+        // === PASSIVE / SUPPORT DEFINITIONS (used in circuit analysis, hidden from front panel) ===
+        passive_def(
+            "somatic.passive.resistor",
+            "Resistor",
+            "R",
+            PassiveKind::Resistor,
+            &["device:r", "device:r_us", "device:r_small"],
+            &["R"],
+        ),
+        passive_def(
+            "somatic.passive.capacitor",
+            "Capacitor",
+            "C",
+            PassiveKind::Capacitor,
+            &["device:c", "device:c_small", "device:c_polarized"],
+            &["C"],
+        ),
+        passive_def(
+            "somatic.passive.diode",
+            "Diode",
+            "D",
+            PassiveKind::Diode,
+            &["device:d", "device:d_small", "device:d_schottky"],
+            &[],
+        ),
+        passive_def(
+            "somatic.passive.connector",
+            "Connector / Header",
+            "J",
+            PassiveKind::Connector,
+            &["connector:", "connector_generic:"],
+            &["J", "P", "TP"],
+        ),
+        passive_def(
+            "somatic.passive.power_flag",
+            "Power Symbol",
+            "PWR",
+            PassiveKind::PowerFlag,
+            &["power:"],
+            &["#PWR", "#FLG"],
+        ),
+        passive_def(
+            "somatic.passive.mounting_hole",
+            "Mounting Hole",
+            "MH",
+            PassiveKind::MountingHole,
+            &["mechanical:mountinghole"],
+            &["H"],
+        ),
+        // === VIRTUAL-ONLY CONTROLS (Zero electrical circuitry!) ===
         ComponentDefinition {
-            id: DefinitionId::new("somatic.composite.illuminated_encoder"),
-            name: "Illuminated Rotary Encoder".to_owned(),
-            short_name: "I-ENC".to_owned(),
-            category: ComponentCategory::Composite,
-            mounting: MountingPlane::FrontPanel,
-            description: "Composite EC11 rotary encoder with push switch and 4-point RGB LED ring."
+            id: DefinitionId::new("somatic.virtual.button"),
+            name: "Virtual Trigger Button".to_owned(),
+            short_name: "V-BTN".to_owned(),
+            class: ComponentClass::VirtualControl,
+            mounting: MountingPlane::VirtualOnly,
+            description: "Software/simulation-only trigger button with no physical KiCad hardware."
                 .to_owned(),
             footprint: Footprint {
-                width_mm: 24.0,
-                height_mm: 24.0,
-                outline: OutlineShape::Circle { diameter_mm: 24.0 },
-                primitives: vec![
-                    FootprintPrimitive::Circle {
-                        center_mm: Vec2Mm::ZERO,
-                        radius_mm: 11.8,
-                        fill: Some([30, 34, 42]),
-                        stroke: Some([92, 104, 120]),
-                    },
-                    FootprintPrimitive::RotaryKnob {
-                        center_mm: Vec2Mm::ZERO,
-                        radius_mm: 7.5,
-                        has_pointer: false,
-                    },
-                ],
-                led_emitters: vec![
-                    LedEmitterSpec {
-                        slot_id: "led_ring_0".to_owned(),
-                        local_offset_mm: Vec2Mm::new(-7.5, 5.5),
-                        radius_mm: 1.6,
-                        color_mode: LedColorMode::Rgb,
-                        fixed_color: None,
-                    },
-                    LedEmitterSpec {
-                        slot_id: "led_ring_1".to_owned(),
-                        local_offset_mm: Vec2Mm::new(-7.5, -5.5),
-                        radius_mm: 1.6,
-                        color_mode: LedColorMode::Rgb,
-                        fixed_color: None,
-                    },
-                    LedEmitterSpec {
-                        slot_id: "led_ring_2".to_owned(),
-                        local_offset_mm: Vec2Mm::new(7.5, -5.5),
-                        radius_mm: 1.6,
-                        color_mode: LedColorMode::Rgb,
-                        fixed_color: None,
-                    },
-                    LedEmitterSpec {
-                        slot_id: "led_ring_3".to_owned(),
-                        local_offset_mm: Vec2Mm::new(7.5, 5.5),
-                        radius_mm: 1.6,
-                        color_mode: LedColorMode::Rgb,
-                        fixed_color: None,
-                    },
-                ],
-            },
-            capabilities: vec![
-                CapabilitySlot {
-                    id: "rotary".to_owned(),
-                    label: "Encoder Rotation".to_owned(),
-                    kind: CapabilityKind::RotaryEncoder {
-                        detents_per_rev: 24,
-                    },
-                    local_offset_mm: Vec2Mm::ZERO,
-                },
-                CapabilitySlot {
-                    id: "push".to_owned(),
-                    label: "Push Switch".to_owned(),
-                    kind: CapabilityKind::DigitalInput { momentary: true },
-                    local_offset_mm: Vec2Mm::ZERO,
-                },
-                CapabilitySlot {
-                    id: "led_ring".to_owned(),
-                    label: "RGB Halo Ring".to_owned(),
-                    kind: CapabilityKind::LedOutput {
-                        color_mode: LedColorMode::Rgb,
-                        emitter_count: 4,
-                    },
-                    local_offset_mm: Vec2Mm::ZERO,
-                },
-            ],
-            terminals: vec![
-                term("A", TerminalKind::DigitalIn, true),
-                term("B", TerminalKind::DigitalIn, true),
-                term("SW", TerminalKind::DigitalIn, false),
-                term("LED_DIN", TerminalKind::LedDataIn, true),
-                term("LED_DOUT", TerminalKind::LedDataOut, false),
-            ],
-            params: vec![
-                param_int(
-                    "steps_per_detent",
-                    "Steps / Detent",
-                    "Quadrature pulses per detent",
-                    None,
-                    1,
-                    4,
-                    4,
-                    Some("rotary"),
-                ),
-                param_float(
-                    "acceleration",
-                    "Acceleration",
-                    "Velocity curve for quick rotation",
-                    None,
-                    1.0,
-                    8.0,
-                    0.25,
-                    1.75,
-                    Some("rotary"),
-                ),
-                param_enum(
-                    "ring_mode",
-                    "LED Ring Mode",
-                    "Visual style for encoder value ring",
-                    &["bar_fill", "single_dot", "bipolar_pan", "spatial_only"],
-                    "bar_fill",
-                    Some("led_ring"),
-                ),
-            ],
-            composite_members: vec![
-                CompositeMemberSpec {
-                    sub_id: "encoder".to_owned(),
-                    definition_id: DefinitionId::new("somatic.enc.ec11"),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    rotation_deg: 0.0,
-                },
-                CompositeMemberSpec {
-                    sub_id: "halo_leds".to_owned(),
-                    definition_id: DefinitionId::new("somatic.led.ws2812b"),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    rotation_deg: 0.0,
-                },
-            ],
-        },
-        // 18. RGB Velocity-Sensitive Pad (FSR + Addressable RGB LED)
-        ComponentDefinition {
-            id: DefinitionId::new("somatic.composite.rgb_fsr_pad"),
-            name: "RGB Velocity FSR Pad".to_owned(),
-            short_name: "RGB-PAD".to_owned(),
-            category: ComponentCategory::Composite,
-            mounting: MountingPlane::FrontPanel,
-            description:
-                "Composite 28x28mm silicone velocity-sensitive FSR pad with RGB underglow."
-                    .to_owned(),
-            footprint: Footprint {
-                width_mm: 28.0,
-                height_mm: 28.0,
-                outline: OutlineShape::Rect {
-                    corner_radius_mm: 3.5,
-                },
-                primitives: vec![FootprintPrimitive::Rect {
-                    center_mm: Vec2Mm::ZERO,
-                    width_mm: 25.0,
-                    height_mm: 25.0,
-                    corner_radius_mm: 3.0,
-                    fill: Some([42, 46, 56]),
-                    stroke: Some([120, 134, 154]),
-                }],
-                led_emitters: vec![LedEmitterSpec {
-                    slot_id: "rgb_led".to_owned(),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    radius_mm: 10.5,
-                    color_mode: LedColorMode::Rgb,
-                    fixed_color: None,
-                }],
-            },
-            capabilities: vec![
-                CapabilitySlot {
-                    id: "fsr".to_owned(),
-                    label: "Velocity & Pressure".to_owned(),
-                    kind: CapabilityKind::PressureSensor {
-                        supports_aftertouch: true,
-                    },
-                    local_offset_mm: Vec2Mm::ZERO,
-                },
-                CapabilitySlot {
-                    id: "rgb_led".to_owned(),
-                    label: "RGB Pad Backlight".to_owned(),
-                    kind: CapabilityKind::LedOutput {
-                        color_mode: LedColorMode::Rgb,
-                        emitter_count: 1,
-                    },
-                    local_offset_mm: Vec2Mm::ZERO,
-                },
-            ],
-            terminals: vec![
-                term("FSR", TerminalKind::AnalogIn, true),
-                term("LED_DIN", TerminalKind::LedDataIn, true),
-                term("LED_DOUT", TerminalKind::LedDataOut, false),
-            ],
-            params: vec![
-                param_float(
-                    "threshold",
-                    "Trigger Threshold",
-                    "Minimum force to emit Note On",
-                    None,
-                    0.01,
-                    0.5,
-                    0.01,
-                    0.06,
-                    Some("fsr"),
-                ),
-                param_enum(
-                    "velocity_curve",
-                    "Velocity Curve",
-                    "Strike-to-velocity shaping",
-                    &["linear", "soft", "hard", "exponential"],
-                    "soft",
-                    Some("fsr"),
-                ),
-                param_bool(
-                    "poly_aftertouch",
-                    "Poly Aftertouch",
-                    "Send per-pad pressure updates while held",
-                    true,
-                    Some("fsr"),
-                ),
-            ],
-            composite_members: vec![
-                CompositeMemberSpec {
-                    sub_id: "sensor".to_owned(),
-                    definition_id: DefinitionId::new("somatic.fsr.pad_28mm"),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    rotation_deg: 0.0,
-                },
-                CompositeMemberSpec {
-                    sub_id: "backlight".to_owned(),
-                    definition_id: DefinitionId::new("somatic.led.ws2812b"),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    rotation_deg: 0.0,
-                },
-            ],
-        },
-        // 19. Illuminated Tactile Button
-        ComponentDefinition {
-            id: DefinitionId::new("somatic.composite.illuminated_button"),
-            name: "Illuminated Tactile Button".to_owned(),
-            short_name: "I-BTN".to_owned(),
-            category: ComponentCategory::Composite,
-            mounting: MountingPlane::FrontPanel,
-            description: "Composite 14x14mm tactile switch with translucent RGB cap.".to_owned(),
-            footprint: Footprint {
-                width_mm: 14.0,
-                height_mm: 14.0,
+                width_mm: 16.0,
+                height_mm: 12.0,
                 outline: OutlineShape::Rect {
                     corner_radius_mm: 2.0,
                 },
                 primitives: vec![FootprintPrimitive::Rect {
                     center_mm: Vec2Mm::ZERO,
-                    width_mm: 11.5,
-                    height_mm: 11.5,
-                    corner_radius_mm: 1.8,
-                    fill: Some([44, 50, 60]),
-                    stroke: Some([120, 134, 152]),
+                    width_mm: 13.0,
+                    height_mm: 9.0,
+                    corner_radius_mm: 1.5,
+                    fill: Some([36, 48, 66]),
+                    stroke: Some([96, 165, 250]),
                 }],
-                led_emitters: vec![LedEmitterSpec {
-                    slot_id: "rgb_led".to_owned(),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    radius_mm: 4.5,
-                    color_mode: LedColorMode::Rgb,
-                    fixed_color: None,
-                }],
+                led_emitters: vec![],
             },
-            capabilities: vec![
-                CapabilitySlot {
-                    id: "switch".to_owned(),
-                    label: "Switch".to_owned(),
-                    kind: CapabilityKind::DigitalInput { momentary: true },
-                    local_offset_mm: Vec2Mm::ZERO,
+            capabilities: vec![CapabilitySlot {
+                id: "switch".to_owned(),
+                label: "Virtual Switch".to_owned(),
+                kind: CapabilityKind::DigitalInput { momentary: true },
+                local_offset_mm: Vec2Mm::ZERO,
+            }],
+            params: vec![],
+            kicad_match: KicadMatchRules::default(),
+            mcu_pins: vec![],
+        },
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.virtual.fader"),
+            name: "Virtual Macro Slider".to_owned(),
+            short_name: "V-SLD".to_owned(),
+            class: ComponentClass::VirtualControl,
+            mounting: MountingPlane::VirtualOnly,
+            description: "Virtual continuous macro control for simulation & UI testing.".to_owned(),
+            footprint: Footprint {
+                width_mm: 14.0,
+                height_mm: 48.0,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 2.0,
                 },
-                CapabilitySlot {
-                    id: "rgb_led".to_owned(),
-                    label: "RGB Cap LED".to_owned(),
-                    kind: CapabilityKind::LedOutput {
-                        color_mode: LedColorMode::Rgb,
-                        emitter_count: 1,
-                    },
-                    local_offset_mm: Vec2Mm::ZERO,
+                primitives: vec![FootprintPrimitive::FaderSlot {
+                    center_mm: Vec2Mm::ZERO,
+                    length_mm: 36.0,
+                    cap_width_mm: 10.0,
+                    cap_height_mm: 8.0,
+                }],
+                led_emitters: vec![],
+            },
+            capabilities: vec![CapabilitySlot {
+                id: "wiper".to_owned(),
+                label: "Virtual Value".to_owned(),
+                kind: CapabilityKind::AnalogInput {
+                    resolution_bits: 12,
+                    bipolar: false,
                 },
-            ],
-            terminals: vec![
-                term("SIG", TerminalKind::DigitalIn, true),
-                term("LED_DIN", TerminalKind::LedDataIn, true),
-                term("LED_DOUT", TerminalKind::LedDataOut, false),
-            ],
-            params: vec![param_int(
-                "debounce_ms",
-                "Debounce Time",
-                "Switch debounce window",
-                Some("ms"),
-                1,
-                50,
-                8,
-                Some("switch"),
-            )],
-            composite_members: vec![
-                CompositeMemberSpec {
-                    sub_id: "switch".to_owned(),
-                    definition_id: DefinitionId::new("somatic.btn.tactile_12mm"),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    rotation_deg: 0.0,
+                local_offset_mm: Vec2Mm::ZERO,
+            }],
+            params: vec![],
+            kicad_match: KicadMatchRules::default(),
+            mcu_pins: vec![],
+        },
+        // === EXPLICIT UNCLASSIFIED FALLBACK ===
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.unclassified"),
+            name: "Unclassified KiCad Symbol".to_owned(),
+            short_name: "UNK".to_owned(),
+            class: ComponentClass::Unclassified,
+            mounting: MountingPlane::InternalPcb,
+            description: "Imported KiCad component with no matching Somatic definition yet."
+                .to_owned(),
+            footprint: Footprint {
+                width_mm: 14.0,
+                height_mm: 14.0,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 1.5,
                 },
-                CompositeMemberSpec {
-                    sub_id: "led".to_owned(),
-                    definition_id: DefinitionId::new("somatic.led.ws2812b"),
-                    local_offset_mm: Vec2Mm::ZERO,
-                    rotation_deg: 0.0,
-                },
-            ],
+                primitives: vec![FootprintPrimitive::Rect {
+                    center_mm: Vec2Mm::ZERO,
+                    width_mm: 11.0,
+                    height_mm: 11.0,
+                    corner_radius_mm: 1.0,
+                    fill: Some([56, 42, 34]),
+                    stroke: Some([245, 158, 11]),
+                }],
+                led_emitters: vec![],
+            },
+            capabilities: vec![],
+            params: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["ignore".to_owned()],
+                ..Default::default()
+            },
+            mcu_pins: vec![],
         },
     ]
+}
+
+fn passive_def(
+    id: &str,
+    name: &str,
+    short: &str,
+    passive_kind: PassiveKind,
+    lib_patterns: &[&str],
+    ref_prefixes: &[&str],
+) -> ComponentDefinition {
+    ComponentDefinition {
+        id: DefinitionId::new(id),
+        name: name.to_owned(),
+        short_name: short.to_owned(),
+        class: ComponentClass::SupportPassive,
+        mounting: MountingPlane::InternalPcb,
+        description: format!("Support passive component ({name}) used during circuit derivation."),
+        footprint: Footprint {
+            width_mm: 6.0,
+            height_mm: 3.0,
+            outline: OutlineShape::Rect {
+                corner_radius_mm: 0.4,
+            },
+            primitives: vec![],
+            led_emitters: vec![],
+        },
+        capabilities: vec![CapabilitySlot {
+            id: "passive".to_owned(),
+            label: name.to_owned(),
+            kind: CapabilityKind::SupportPassive { passive_kind },
+            local_offset_mm: Vec2Mm::ZERO,
+        }],
+        params: vec![],
+        kicad_match: KicadMatchRules {
+            somatic_roles: vec![],
+            lib_id_patterns: lib_patterns.iter().map(|s| (*s).to_owned()).collect(),
+            value_or_footprint_patterns: vec![],
+            ref_prefixes: ref_prefixes.iter().map(|s| (*s).to_owned()).collect(),
+        },
+        mcu_pins: vec![],
+    }
 }

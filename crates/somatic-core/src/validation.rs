@@ -1,8 +1,9 @@
 use crate::behaviour::MidiAction;
-use crate::ids::{BusId, ChainId, ComponentId, EffectId, HardwareNodeId, MatrixId};
-use crate::library::{ComponentRegistry, MountingPlane, TerminalKind};
+use crate::derivation::derive_topology;
+use crate::hardware::{CircuitIssueSeverity, DerivedTopology, ErcSeverity};
+use crate::ids::{ComponentId, CompositeId, EffectId};
+use crate::library::{ComponentRegistry, MountingPlane};
 use crate::project::SomaticProject;
-use crate::topology::{BusProtocol, HardwareNodeRole, PinCapability};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,10 +18,23 @@ pub enum Severity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticDomain {
+    KicadErc,
+    HardwareCircuit,
     PhysicalLayout,
-    HardwareTopology,
     Behaviour,
     Runtime,
+}
+
+impl DiagnosticDomain {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::KicadErc => "KiCad ERC",
+            Self::HardwareCircuit => "Hardware",
+            Self::PhysicalLayout => "Layout",
+            Self::Behaviour => "Behaviour",
+            Self::Runtime => "Runtime",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,10 +42,8 @@ pub enum DiagnosticDomain {
 pub enum DiagnosticTarget {
     Project,
     Component(ComponentId),
-    HardwareNode(HardwareNodeId),
-    Bus(BusId),
-    Matrix(MatrixId),
-    Chain(ChainId),
+    Composite(CompositeId),
+    HardwarePanel,
     Effect(EffectId),
 }
 
@@ -45,6 +57,7 @@ pub struct Diagnostic {
     pub target: DiagnosticTarget,
 }
 
+#[derive(Clone, Debug, Default)]
 pub struct ValidationReport {
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -64,6 +77,13 @@ impl ValidationReport {
             .count()
     }
 
+    pub fn erc_count(&self) -> usize {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.domain == DiagnosticDomain::KicadErc)
+            .count()
+    }
+
     pub fn is_valid(&self) -> bool {
         self.error_count() == 0
     }
@@ -72,16 +92,79 @@ impl ValidationReport {
 pub fn validate_project(
     project: &SomaticProject,
     registry: &ComponentRegistry,
+) -> (DerivedTopology, ValidationReport) {
+    let derived = derive_topology(&project.hardware, registry);
+    let report = validate_project_with_derived(project, &derived, registry);
+    (derived, report)
+}
+
+pub fn validate_project_with_derived(
+    project: &SomaticProject,
+    derived: &DerivedTopology,
+    registry: &ComponentRegistry,
 ) -> ValidationReport {
     let mut diagnostics = Vec::new();
 
+    validate_kicad_erc(project, &mut diagnostics);
+    validate_derived_hardware(derived, &mut diagnostics);
     validate_layout(project, registry, &mut diagnostics);
-    validate_topology(project, registry, &mut diagnostics);
     validate_behaviour(project, &mut diagnostics);
     validate_runtime(project, &mut diagnostics);
 
     diagnostics.sort_by_key(|d| d.severity);
     ValidationReport { diagnostics }
+}
+
+fn validate_kicad_erc(project: &SomaticProject, out: &mut Vec<Diagnostic>) {
+    let Some(ref erc) = project.hardware.erc_report else {
+        return;
+    };
+    for v in &erc.violations {
+        let severity = match v.severity {
+            ErcSeverity::Error => Severity::Error,
+            ErcSeverity::Warning => Severity::Warning,
+            ErcSeverity::Exclusion => Severity::Info,
+        };
+        let items_hint = if v.items.is_empty() {
+            None
+        } else {
+            Some(v.items.join(" | "))
+        };
+        out.push(Diagnostic {
+            code: format!("ERC:{}", v.violation_type),
+            severity,
+            domain: DiagnosticDomain::KicadErc,
+            message: format!("[{}] {}", v.sheet, v.description),
+            hint: items_hint,
+            target: DiagnosticTarget::HardwarePanel,
+        });
+    }
+}
+
+fn validate_derived_hardware(derived: &DerivedTopology, out: &mut Vec<Diagnostic>) {
+    for issue in &derived.issues {
+        let (severity, prefix) = match issue.severity {
+            CircuitIssueSeverity::Error => (Severity::Error, ""),
+            CircuitIssueSeverity::Unsupported => (Severity::Error, "[Unsupported] "),
+            CircuitIssueSeverity::Ambiguous => (Severity::Warning, "[Ambiguous] "),
+            CircuitIssueSeverity::Warning => (Severity::Warning, ""),
+        };
+        let target = issue
+            .component_ids
+            .first()
+            .cloned()
+            .map(DiagnosticTarget::Component)
+            .unwrap_or(DiagnosticTarget::HardwarePanel);
+
+        out.push(Diagnostic {
+            code: issue.code.clone(),
+            severity,
+            domain: DiagnosticDomain::HardwareCircuit,
+            message: format!("{prefix}{}", issue.message),
+            hint: issue.hint.clone(),
+            target,
+        });
+    }
 }
 
 fn validate_layout(
@@ -92,325 +175,125 @@ fn validate_layout(
     let enc_bounds = project.layout.enclosure.bounds();
     let mut panel_rects = Vec::new();
 
-    for comp in &project.layout.components {
-        let Some(def) = registry.get(&comp.definition_id) else {
+    for pl in &project.layout.placements {
+        let Some(def) =
+            project
+                .layout
+                .resolve_definition(&pl.component_id, &project.hardware, registry)
+        else {
             out.push(Diagnostic {
                 code: "LAY001".to_owned(),
                 severity: Severity::Error,
                 domain: DiagnosticDomain::PhysicalLayout,
                 message: format!(
-                    "Component '{}' references unknown definition '{}'",
-                    comp.name, comp.definition_id
+                    "Surface placement '{}' references missing component",
+                    pl.component_id
                 ),
-                hint: Some("Register the custom component definition or replace it.".to_owned()),
-                target: DiagnosticTarget::Component(comp.id.clone()),
+                hint: Some("Reimport KiCad schematic or remove orphaned placement.".to_owned()),
+                target: DiagnosticTarget::Component(pl.component_id.clone()),
             });
             continue;
         };
 
-        if let Some(bounds) = project.layout.component_bounds_mm(&comp.id, registry) {
+        let label = project
+            .layout
+            .resolve_label(&pl.component_id, &project.hardware);
+        if let Some(bounds) =
+            project
+                .layout
+                .component_bounds_mm(&pl.component_id, &project.hardware, registry)
+        {
             if !enc_bounds.contains_rect(&bounds) {
                 out.push(Diagnostic {
                     code: "LAY002".to_owned(),
-                    severity: Severity::Error,
+                    severity: Severity::Warning,
                     domain: DiagnosticDomain::PhysicalLayout,
                     message: format!(
-                        "Component '{}' extends outside enclosure bounds ({:.0}x{:.0} mm)",
-                        comp.name,
+                        "Placed control '{}' extends outside enclosure ({:.0}x{:.0} mm)",
+                        label,
                         project.layout.enclosure.width_mm,
                         project.layout.enclosure.height_mm
                     ),
-                    hint: Some(
-                        "Move the component inward or expand the enclosure dimensions.".to_owned(),
-                    ),
-                    target: DiagnosticTarget::Component(comp.id.clone()),
+                    hint: Some("Move component inward or enlarge enclosure dimensions.".to_owned()),
+                    target: DiagnosticTarget::Component(pl.component_id.clone()),
                 });
             }
 
             if def.mounting == MountingPlane::FrontPanel {
-                panel_rects.push((comp, bounds.shrink(0.5)));
+                panel_rects.push((pl.component_id.clone(), label, bounds.shrink(0.5)));
             }
         }
     }
 
-    // Check front-panel footprint overlaps
+    // Warn on overlapping front-panel placements (skipping members of the same composite, e.g. LED under pad!)
     for i in 0..panel_rects.len() {
         for j in (i + 1)..panel_rects.len() {
-            let (a, ra) = panel_rects[i];
-            let (b, rb) = panel_rects[j];
-            if ra.intersects(&rb) {
+            let (ref ida, ref la, ra) = panel_rects[i];
+            let (ref idb, ref lb, rb) = panel_rects[j];
+            let same_composite =
+                project.layout.composites.iter().any(|c| {
+                    c.member_components.contains(ida) && c.member_components.contains(idb)
+                });
+            if !same_composite && ra.intersects(&rb) {
                 out.push(Diagnostic {
                     code: "LAY003".to_owned(),
                     severity: Severity::Warning,
                     domain: DiagnosticDomain::PhysicalLayout,
-                    message: format!(
-                        "Front-panel components '{}' and '{}' overlap physically",
-                        a.name, b.name
+                    message: format!("Front-panel controls '{}' and '{}' overlap physically", la, lb),
+                    hint: Some(
+                        "Adjust positions or group them into a Composite Control if intentionally co-located (e.g., LED under pad)."
+                            .to_owned(),
                     ),
-                    hint: Some("Adjust spacing or use alignment/distribution tools.".to_owned()),
-                    target: DiagnosticTarget::Component(a.id.clone()),
+                    target: DiagnosticTarget::Component(ida.clone()),
                 });
             }
         }
     }
-}
 
-fn validate_topology(
-    project: &SomaticProject,
-    registry: &ComponentRegistry,
-    out: &mut Vec<Diagnostic>,
-) {
-    let topo = &project.topology;
+    // Validate composite references
+    for comp in &project.layout.composites {
+        for member in &comp.member_components {
+            if project.hardware.component(member).is_none() {
+                out.push(Diagnostic {
+                    code: "LAY004".to_owned(),
+                    severity: Severity::Error,
+                    domain: DiagnosticDomain::PhysicalLayout,
+                    message: format!(
+                        "Composite '{}' references missing electrical component '{}'",
+                        comp.name, member
+                    ),
+                    hint: Some("Reimport KiCad schematic or remove stale composite.".to_owned()),
+                    target: DiagnosticTarget::Composite(comp.id.clone()),
+                });
+            }
+        }
+    }
 
-    let has_mcu = topo.nodes.iter().any(|n| n.role == HardwareNodeRole::Mcu);
-    if !has_mcu {
+    // Inform about unplaced interactive KiCad controls
+    let unplaced = project
+        .layout
+        .unplaced_components(&project.hardware, registry, false);
+    if !unplaced.is_empty() {
         out.push(Diagnostic {
-            code: "TOP001".to_owned(),
-            severity: Severity::Error,
-            domain: DiagnosticDomain::HardwareTopology,
-            message: "No MCU host node configured in hardware topology".to_owned(),
+            code: "LAY005".to_owned(),
+            severity: Severity::Info,
+            domain: DiagnosticDomain::PhysicalLayout,
+            message: format!(
+                "{} imported KiCad control(s) are not yet placed on the surface ({})",
+                unplaced.len(),
+                unplaced
+                    .iter()
+                    .take(5)
+                    .map(|c| c.reference.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             hint: Some(
-                "Add an MCU (e.g., RP2040 or Teensy 4.1) in the Topology Editor.".to_owned(),
+                "Drag unplaced components from the Imported Components browser or import a .kicad_pcb."
+                    .to_owned(),
             ),
             target: DiagnosticTarget::Project,
         });
-    }
-
-    // Track pin occupancy across direct pin assignments, buses, matrices, and daisy chains
-    let mut used_pins: BTreeMap<(HardwareNodeId, String), Vec<String>> = BTreeMap::new();
-
-    for pa in &topo.pin_assignments {
-        let Some(node) = topo.node(&pa.target_node) else {
-            out.push(Diagnostic {
-                code: "TOP002".to_owned(),
-                severity: Severity::Error,
-                domain: DiagnosticDomain::HardwareTopology,
-                message: format!(
-                    "Pin assignment '{}' targets missing hardware node '{}'",
-                    pa.id, pa.target_node
-                ),
-                hint: None,
-                target: DiagnosticTarget::Component(pa.component_id.clone()),
-            });
-            continue;
-        };
-
-        let Some(pin) = node.pin(&pa.target_pin) else {
-            out.push(Diagnostic {
-                code: "TOP003".to_owned(),
-                severity: Severity::Error,
-                domain: DiagnosticDomain::HardwareTopology,
-                message: format!(
-                    "Pin '{}' does not exist on hardware node '{}'",
-                    pa.target_pin, node.name
-                ),
-                hint: None,
-                target: DiagnosticTarget::HardwareNode(node.id.clone()),
-            });
-            continue;
-        };
-
-        // Check analog requirement
-        if let Some(comp) = project.layout.component(&pa.component_id)
-            && let Some(def) = registry.get(&comp.definition_id)
-            && let Some(term) = def.terminals.iter().find(|t| t.name == pa.terminal)
-            && term.kind == TerminalKind::AnalogIn
-            && !pin.has(PinCapability::Adc)
-        {
-            out.push(Diagnostic {
-                code: "TOP004".to_owned(),
-                severity: Severity::Error,
-                domain: DiagnosticDomain::HardwareTopology,
-                message: format!(
-                    "Analog terminal '{}.{}' wired to non-ADC pin '{}.{}'",
-                    comp.name, pa.terminal, node.name, pin.name
-                ),
-                hint: Some(
-                    "Reassign to an ADC-capable MCU pin or analog multiplexer channel.".to_owned(),
-                ),
-                target: DiagnosticTarget::Component(comp.id.clone()),
-            });
-        }
-
-        let owner_label = project
-            .layout
-            .component(&pa.component_id)
-            .map(|c| format!("{}.{}", c.name, pa.terminal))
-            .unwrap_or_else(|| format!("{}.{}", pa.component_id, pa.terminal));
-        used_pins
-            .entry((pa.target_node.clone(), pa.target_pin.clone()))
-            .or_default()
-            .push(owner_label);
-    }
-
-    // Buses: pin usage + I2C address uniqueness
-    for bus in &topo.buses {
-        for (sig, pin_name) in &bus.host_pins {
-            used_pins
-                .entry((bus.host_node.clone(), pin_name.clone()))
-                .or_default()
-                .push(format!("Bus {} ({})", bus.name, sig));
-        }
-
-        if matches!(bus.protocol, BusProtocol::I2c { .. }) {
-            let mut seen_addrs = BTreeSet::new();
-            for dev in &bus.devices {
-                let norm = dev.address_or_cs.trim().to_uppercase();
-                if !seen_addrs.insert(norm.clone()) {
-                    out.push(Diagnostic {
-                        code: "TOP005".to_owned(),
-                        severity: Severity::Error,
-                        domain: DiagnosticDomain::HardwareTopology,
-                        message: format!("Duplicate I2C address '{}' on bus '{}'", norm, bus.name),
-                        hint: Some(
-                            "Change the device address strap or use a second I2C bus.".to_owned(),
-                        ),
-                        target: DiagnosticTarget::Bus(bus.id.clone()),
-                    });
-                }
-            }
-        }
-    }
-
-    // Matrices: pin usage + cell bounds + duplicate cells
-    for matrix in &topo.matrices {
-        for (i, pin_name) in matrix.row_pins.iter().enumerate() {
-            used_pins
-                .entry((matrix.host_node.clone(), pin_name.clone()))
-                .or_default()
-                .push(format!("Matrix {} R{}", matrix.name, i));
-        }
-        for (i, pin_name) in matrix.col_pins.iter().enumerate() {
-            used_pins
-                .entry((matrix.host_node.clone(), pin_name.clone()))
-                .or_default()
-                .push(format!("Matrix {} C{}", matrix.name, i));
-        }
-        let mut seen_cells = BTreeSet::new();
-        for cell in &matrix.cells {
-            if cell.row >= matrix.row_pins.len() || cell.col >= matrix.col_pins.len() {
-                out.push(Diagnostic {
-                    code: "TOP006".to_owned(),
-                    severity: Severity::Error,
-                    domain: DiagnosticDomain::HardwareTopology,
-                    message: format!(
-                        "Matrix '{}' cell ({},{}) exceeds matrix dimensions {}x{}",
-                        matrix.name,
-                        cell.row,
-                        cell.col,
-                        matrix.row_pins.len(),
-                        matrix.col_pins.len()
-                    ),
-                    hint: None,
-                    target: DiagnosticTarget::Matrix(matrix.id.clone()),
-                });
-            }
-            if !seen_cells.insert((cell.row, cell.col)) {
-                out.push(Diagnostic {
-                    code: "TOP007".to_owned(),
-                    severity: Severity::Error,
-                    domain: DiagnosticDomain::HardwareTopology,
-                    message: format!(
-                        "Duplicate assignment at cell ({},{}) in matrix '{}'",
-                        cell.row, cell.col, matrix.name
-                    ),
-                    hint: None,
-                    target: DiagnosticTarget::Matrix(matrix.id.clone()),
-                });
-            }
-        }
-    }
-
-    // Daisy chains: pin usage + duplicate/out-of-range indices
-    for chain in &topo.daisy_chains {
-        used_pins
-            .entry((chain.host_node.clone(), chain.data_pin.clone()))
-            .or_default()
-            .push(format!("Chain {} DATA", chain.name));
-        if let Some(ref clk) = chain.clock_pin {
-            used_pins
-                .entry((chain.host_node.clone(), clk.clone()))
-                .or_default()
-                .push(format!("Chain {} CLK", chain.name));
-        }
-        if let Some(ref latch) = chain.latch_pin {
-            used_pins
-                .entry((chain.host_node.clone(), latch.clone()))
-                .or_default()
-                .push(format!("Chain {} LATCH", chain.name));
-        }
-        let mut seen_idx = BTreeSet::new();
-        for entry in &chain.entries {
-            if entry.index >= chain.chain_length {
-                out.push(Diagnostic {
-                    code: "TOP008".to_owned(),
-                    severity: Severity::Error,
-                    domain: DiagnosticDomain::HardwareTopology,
-                    message: format!(
-                        "Daisy chain '{}' index {} exceeds chain length {}",
-                        chain.name, entry.index, chain.chain_length
-                    ),
-                    hint: Some("Increase chain_length or adjust entry index.".to_owned()),
-                    target: DiagnosticTarget::Chain(chain.id.clone()),
-                });
-            }
-            if !seen_idx.insert(entry.index) {
-                out.push(Diagnostic {
-                    code: "TOP009".to_owned(),
-                    severity: Severity::Error,
-                    domain: DiagnosticDomain::HardwareTopology,
-                    message: format!(
-                        "Duplicate daisy-chain index {} in '{}'",
-                        entry.index, chain.name
-                    ),
-                    hint: None,
-                    target: DiagnosticTarget::Chain(chain.id.clone()),
-                });
-            }
-        }
-    }
-
-    // Report pin conflicts
-    for ((node_id, pin_name), owners) in used_pins {
-        if owners.len() > 1 {
-            let node_name = topo
-                .node(&node_id)
-                .map(|n| n.name.as_str())
-                .unwrap_or(node_id.as_str());
-            out.push(Diagnostic {
-                code: "TOP010".to_owned(),
-                severity: Severity::Error,
-                domain: DiagnosticDomain::HardwareTopology,
-                message: format!(
-                    "Pin conflict on '{}.{}': shared by {}",
-                    node_name,
-                    pin_name,
-                    owners.join(", ")
-                ),
-                hint: Some("Reassign one of the conflicting signals to an unused pin.".to_owned()),
-                target: DiagnosticTarget::HardwareNode(node_id),
-            });
-        }
-    }
-
-    // Warn about front-panel components that have no electrical wiring yet
-    for comp in &project.layout.components {
-        let Some(def) = registry.get(&comp.definition_id) else {
-            continue;
-        };
-        if def.mounting == MountingPlane::FrontPanel && !topo.is_component_wired(&comp.id) {
-            out.push(Diagnostic {
-                code: "TOP011".to_owned(),
-                severity: Severity::Warning,
-                domain: DiagnosticDomain::HardwareTopology,
-                message: format!(
-                    "Component '{}' is not wired in hardware topology",
-                    comp.name
-                ),
-                hint: Some("Bind it to a pin, bus, matrix, or daisy chain.".to_owned()),
-                target: DiagnosticTarget::Component(comp.id.clone()),
-            });
-        }
     }
 }
 
@@ -447,7 +330,7 @@ fn validate_behaviour(project: &SomaticProject, out: &mut Vec<Diagnostic>) {
                             channel, note, velocity
                         ),
                         hint: Some(
-                            "MIDI channels are 1-16; notes and velocity are 0-127.".to_owned(),
+                            "MIDI channels are 1–16; notes and velocity are 0–127.".to_owned(),
                         ),
                         target: DiagnosticTarget::Component(b.component_id.clone()),
                     });
@@ -458,7 +341,7 @@ fn validate_behaviour(project: &SomaticProject, out: &mut Vec<Diagnostic>) {
                         .as_ref()
                         .map(|m| m.0.clone())
                         .unwrap_or_default(),
-                    format!("NOTE:{}:{}", channel, note),
+                    format!("NOTE:{channel}:{note}"),
                 );
                 if let Some(prev) = seen_midi.insert(key, b.component_id.clone())
                     && prev != b.component_id
@@ -489,7 +372,7 @@ fn validate_behaviour(project: &SomaticProject, out: &mut Vec<Diagnostic>) {
                         severity: Severity::Error,
                         domain: DiagnosticDomain::Behaviour,
                         message: format!("Invalid MIDI CC range (Ch {}, CC {})", channel, cc),
-                        hint: Some("MIDI channels are 1-16; CC and values are 0-127.".to_owned()),
+                        hint: Some("MIDI channels are 1–16; CC and values are 0–127.".to_owned()),
                         target: DiagnosticTarget::Component(b.component_id.clone()),
                     });
                 }
@@ -499,7 +382,7 @@ fn validate_behaviour(project: &SomaticProject, out: &mut Vec<Diagnostic>) {
                         .as_ref()
                         .map(|m| m.0.clone())
                         .unwrap_or_default(),
-                    format!("CC:{}:{}", channel, cc),
+                    format!("CC:{channel}:{cc}"),
                 );
                 if let Some(prev) = seen_midi.insert(key, b.component_id.clone())
                     && prev != b.component_id

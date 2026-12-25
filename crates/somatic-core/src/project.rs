@@ -1,15 +1,19 @@
 use crate::behaviour::BehaviourConfig;
+use crate::derivation::derive_topology;
+use crate::hardware::{DerivedTopology, ImportedHardware};
 use crate::ids::ComponentId;
 use crate::layout::PhysicalLayout;
-use crate::library::ComponentDefinition;
+use crate::library::ComponentRegistry;
 use crate::runtime::RuntimeConfig;
-use crate::topology::HardwareTopology;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use thiserror::Error;
 
-pub const PROJECT_FORMAT_VERSION: &str = "1.0.0";
+/// Project format v2.0.0: KiCad-authoritative hardware (`hardware`),
+/// decoupled surface layout (`layout`), MIDI behaviour (`behaviour`),
+/// and spatial LED runtime (`runtime`).
+pub const PROJECT_FORMAT_VERSION: &str = "2.0.0";
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
@@ -17,7 +21,7 @@ pub enum ProjectError {
     Io(#[from] std::io::Error),
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("Unsupported project format version '{found}' (supported major: 1)")]
+    #[error("Unsupported project format version '{found}' (supported major: 2)")]
     UnsupportedVersion { found: String },
 }
 
@@ -36,28 +40,31 @@ impl Default for ProjectMetadata {
     fn default() -> Self {
         let now = Utc::now();
         Self {
-            name: "Untitled Controller".to_owned(),
+            name: "Untitled Somatic Controller".to_owned(),
             author: "Somatic Designer".to_owned(),
-            description: "Custom DIY MIDI controller designed in Somatic.".to_owned(),
+            description: "DIY MIDI controller imported from KiCad and configured in Somatic."
+                .to_owned(),
             created_at: now,
             updated_at: now,
-            tags: vec!["midi".to_owned(), "diy".to_owned()],
+            tags: vec!["kicad".to_owned(), "midi".to_owned()],
         }
     }
 }
 
-/// Top-level versioned Somatic project container.
+/// Top-level versioned Somatic project container (v2.0.0).
 ///
-/// The four core engineering domains (`layout`, `topology`, `behaviour`, `runtime`)
-/// remain logically decoupled and reference one another exclusively through stable IDs.
+/// - `hardware`: Authoritative read-only electrical snapshot imported from KiCad (schematics + ERC).
+/// - `layout`: Surface enclosure, optional multi-PCB assemblies, placements, virtual controls, composites, groups.
+/// - `behaviour`: MIDI layers, modifiers, action mappings, bidirectional feedback, param overrides.
+/// - `runtime`: Spatial LED effects stack, global brightness, BPM, device preferences.
+///
+/// Hardware topology is never manually authored; call `derive_topology(&registry)` to compute it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SomaticProject {
     pub format_version: String,
     pub metadata: ProjectMetadata,
-    #[serde(default)]
-    pub custom_definitions: Vec<ComponentDefinition>,
+    pub hardware: ImportedHardware,
     pub layout: PhysicalLayout,
-    pub topology: HardwareTopology,
     pub behaviour: BehaviourConfig,
     pub runtime: RuntimeConfig,
 }
@@ -67,9 +74,8 @@ impl Default for SomaticProject {
         Self {
             format_version: PROJECT_FORMAT_VERSION.to_owned(),
             metadata: ProjectMetadata::default(),
-            custom_definitions: Vec::new(),
+            hardware: ImportedHardware::default(),
             layout: PhysicalLayout::default(),
-            topology: HardwareTopology::default(),
             behaviour: BehaviourConfig::default(),
             runtime: RuntimeConfig::default(),
         }
@@ -77,21 +83,36 @@ impl Default for SomaticProject {
 }
 
 impl SomaticProject {
+    pub fn derive_topology(&self, registry: &ComponentRegistry) -> DerivedTopology {
+        derive_topology(&self.hardware, registry)
+    }
+
     pub fn to_json_pretty(&self) -> Result<String, ProjectError> {
         Ok(serde_json::to_string_pretty(self)?)
     }
 
     pub fn from_json_str(raw: &str) -> Result<Self, ProjectError> {
-        let mut value: serde_json::Value = serde_json::from_str(raw)?;
-        migrate_project_value(&mut value)?;
-        let project: Self = serde_json::from_value(value)?;
-        Ok(project)
+        let value: serde_json::Value = serde_json::from_str(raw)?;
+        let version = value
+            .get("format_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("0.0.0")
+            .to_owned();
+        let major = version
+            .split('.')
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0);
+        if major != 2 {
+            return Err(ProjectError::UnsupportedVersion { found: version });
+        }
+        Ok(serde_json::from_value(value)?)
     }
 
     pub fn save_to_path(&mut self, path: &Path) -> Result<(), ProjectError> {
         self.metadata.updated_at = Utc::now();
         let json = self.to_json_pretty()?;
-        std::fs::write(path, json)?;
+        std::fs::write(path, format!("{json}\n"))?;
         Ok(())
     }
 
@@ -100,35 +121,13 @@ impl SomaticProject {
         Self::from_json_str(&raw)
     }
 
-    /// Cleanly delete components from the layout and scrub dangling references across domains.
-    pub fn delete_components(&mut self, ids: &[ComponentId]) {
-        self.layout.remove_components(ids);
-        for id in ids {
-            self.topology.remove_references_to_component(id);
-            self.behaviour.remove_references_to_component(id);
-            self.runtime.remove_references_to_component(id);
+    /// Unplace imported components (returning them to Unplaced list) or delete virtual-only controls.
+    /// Never mutates authoritative KiCad electrical hardware!
+    pub fn unplace_or_delete_virtual(&mut self, ids: &[ComponentId]) {
+        let deleted_virtuals = self.layout.unplace_or_delete_virtual(ids);
+        for vid in &deleted_virtuals {
+            self.behaviour.remove_references_to_component(vid);
+            self.runtime.remove_references_to_component(vid);
         }
     }
-}
-
-/// Forward/backward migration hook for future project format versions.
-fn migrate_project_value(value: &mut serde_json::Value) -> Result<(), ProjectError> {
-    let version = value
-        .get("format_version")
-        .and_then(|v| v.as_str())
-        .unwrap_or("1.0.0")
-        .to_owned();
-
-    let major = version
-        .split('.')
-        .next()
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(0);
-
-    if major != 1 {
-        return Err(ProjectError::UnsupportedVersion { found: version });
-    }
-
-    // Future 1.x -> 1.y structural migrations happen here before deserialization.
-    Ok(())
 }

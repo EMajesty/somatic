@@ -1,6 +1,8 @@
 # Somatic Architecture (`somati.cc`)
 
-Somatic is an open-source visual development environment for DIY MIDI controllers built with Rust and `egui`. This document describes the workspace layout, domain separation, extensibility model, project format, and integration boundaries.
+> **Core Principle: KiCad defines the hardware; Somatic defines its behaviour.**
+
+Somatic is not an electronics design tool. KiCad schematics are the authoritative electrical source of truth for DIY MIDI controllers; optional KiCad PCB files provide physical footprint placement and board outlines. Somatic derives hardware topology from KiCad connectivity, surfaces electrical ambiguities and ERC findings explicitly, and lets designers author surface layout, layered MIDI behaviour, bidirectional feedback, spatial LED effects, and interactive simulation.
 
 ---
 
@@ -8,101 +10,99 @@ Somatic is an open-source visual development environment for DIY MIDI controller
 
 ```text
 somatic/
-├── Cargo.toml                     # Cargo workspace manifest & shared lints
-├── flake.nix                      # Reproducible Nix devShell & package definition
-├── .github/workflows/ci.yml       # CI: rustfmt, clippy, tests, release build
+├── Cargo.toml                         # 5-crate Rust workspace
+├── flake.nix                          # Reproducible Nix devShell & package
+├── .github/workflows/ci.yml           # CI: fmt, clippy -D warnings, test, release build
 ├── examples/
-│   └── somatic-m1-controller.somatic.json  # Reference 250x165mm controller project
+│   ├── somatic-m1.somatic.json        # Reference v2.0.0 project imported from KiCad
+│   └── kicad/somatic-m1/              # Real KiCad 8 schematic, 2 PCBs & ERC report
+│       ├── somatic-m1.kicad_sch
+│       ├── somatic-m1.kicad_pcb
+│       ├── somatic-m1-fader-wing.kicad_pcb
+│       └── somatic-m1.erc.json
 ├── docs/
-│   └── architecture.md            # This document
+│   ├── architecture.md                # Architecture & domain boundaries
+│   └── kicad-convention.md            # Somatic KiCad symbol metadata convention
 └── crates/
-    ├── somatic-core/              # Pure domain model, library, validation, spatial LEDs, history
-    ├── somatic-integrations/      # Neutral Controller IR + KiCad / Firmware / Live / Learn traits
-    ├── somatic-midi/              # MIDI encoding/decoding, midir live backend + virtual loopback
-    └── somatic-app/               # Desktop egui/eframe + egui_dock application
+    ├── somatic-core/                  # Domain model, registry, derivation, reimport, headless engine, spatial LEDs, validation
+    ├── somatic-kicad/                 # Real KiCad S-expr parser, kicad-cli runner, .kicad_sch/.net/.kicad_pcb/.erc.json importers
+    ├── somatic-integrations/          # Neutral Controller IR & future firmware/live-device traits
+    ├── somatic-midi/                  # MIDI message codec, midir live backend + virtual loopback monitor
+    └── somatic-app/                   # Desktop egui/eframe + egui_dock studio
 ```
 
-### Dependency Direction
+### Dependency Graph
 
 ```text
 somatic-app ──▶ somatic-core
-     │      ──▶ somatic-integrations ──▶ somatic-core
-     └─────▶ somatic-midi ──────────────▶ somatic-core
+     │      ──▶ somatic-kicad ────────▶ somatic-core
+     │      ──▶ somatic-integrations ─▶ somatic-core
+     └─────▶ somatic-midi ────────────▶ somatic-core
 ```
 
-`somatic-core` has **zero GUI or OS hardware dependencies**. All geometry, layout operations, topology validation, spatial LED math, undo/redo, and serialization are deterministic and headless-testable.
+`somatic-core` and `somatic-kicad` have **zero GUI dependencies**, enabling headless CI testing, schematic validation, and reuse by future CLI or firmware generation tools.
 
 ---
 
-## 2. Four Decoupled Domains Linked by Stable Identifiers
+## 2. Authoritative Hardware vs. Derived Topology
 
-Rather than storing monolithic component objects that tangle physical geometry with MCU pins and MIDI channels, Somatic partitions every controller project into four independent domains linked exclusively by strongly-typed stable identifiers (`ComponentId`, `GroupId`, `HardwareNodeId`, `LayerId`, `ModifierId`, `EffectId`):
+Somatic v2 (`format_version: "2.0.0"`) partitions every project into four clean sections linked strictly by stable `ComponentId`s (anchored to KiCad schematic UUIDs or `Somatic_Id`):
 
-| Domain | Struct | Responsibility |
-| --- | --- | --- |
-| **1. Physical Layout** | `PhysicalLayout` | Enclosure outline & mounting holes (mm), component placements (`position_mm`, `rotation_deg`), locking, and groups. |
-| **2. Hardware Topology** | `HardwareTopology` | MCU & expander/driver IC nodes (`HardwareNode`), direct pin assignments, I2C/SPI/UART/1-Wire buses, switch/LED scan matrices, and shift-register/WS2812B daisy chains. |
-| **3. Behaviour Config** | `BehaviourConfig` | Named MIDI layers, modifiers, per-capability-slot MIDI action mappings, bidirectional feedback rules, and component parameter overrides. |
-| **4. Runtime Config** | `RuntimeConfig` | Layered spatial LED effects evaluated in physical millimetre coordinates, global brightness, BPM, and live device preferences. |
-
-### Why Separate Domains?
-
-- **Mechanical iteration without rewiring:** Moving, rotating, or grouping components on the millimetre canvas automatically updates spatial LED coordinates without disturbing pin assignments or MIDI tables.
-- **Electrical iteration without remapping MIDI:** Migrating buttons from direct GPIO to a `74HC165` shift-register chain or switch matrix changes only `HardwareTopology`; `BehaviourConfig` remains untouched because both reference the same stable `ComponentId`.
-- **Cascading referential cleanup:** Deleting a component calls `SomaticProject::delete_components`, cleanly scrubbing references across topology, behaviour, and runtime.
-
----
-
-## 3. Data-Driven Extensibility & Composite Components
-
-Somatic avoids hardcoded per-part UI switches. Every part in the library is described by a serializable `ComponentDefinition` in `ComponentRegistry`:
-
-- **`Footprint`**: Physical width/height in mm, outline shape (rect/circle), declarative vector `FootprintPrimitive`s, and exact local-space `LedEmitterSpec` coordinates.
-- **`CapabilitySlot` list**: Declares what the component can *do* (`DigitalInput`, `AnalogInput`, `RotaryEncoder`, `PressureSensor`, `LedOutput`, `DisplayOutput`, `McuHost`, `Multiplexer`, `ShiftRegister`, `LedDriver`).
-- **`TerminalSpec` list**: Declares electrical pins and signal types (`AnalogIn`, `DigitalIn`, `I2cSda`, `LedDataIn`, etc.) used by the topology editor and validation engine.
-- **`ParamSchema` list**: Typed parameter descriptors (`Float`, `Int`, `Bool`, `Enum`, `Text`, `ColorRgb`) with bounds, units, and defaults. The Contextual Inspector generates widgets directly from this schema.
-- **`CompositeMemberSpec` list**: Allows reusable composite components—such as **Illuminated Rotary Encoders** (EC11 + push switch + 4-LED RGB halo ring) and **RGB Velocity FSR Pads** (FSR sensor + addressable RGB LED)—to combine multiple capabilities, terminals, and local LED emitters into a single placeable unit.
-
-Users can also package any multi-component selection on the canvas into a new reusable composite (`PhysicalLayout::create_composite_from_selection`), which is stored in `SomaticProject::custom_definitions` and travels inside the project file.
+1. **`hardware: ImportedHardware`** *(Authoritative, read-only)*:
+   - Imported KiCad schematic sources, electrical components (`reference`, `value`, `lib_id`, `footprint`, `kicad_uuid`, `properties`, `pins`), electrical nets, and the latest KiCad `ErcReport`.
+   - Somatic never lets the user invent electrical components or manually edit MCU pin assignments or wiring nets.
+2. **`DerivedTopology`** *(Computed on demand, never manually edited)*:
+   - Deterministically derived by `somatic_core::derive_topology(&project.hardware, &registry)`:
+     - Identifies MCUs (with physical pin -> GPIO/ADC/I2C/SPI capability tables, e.g., RP2040 / Raspberry Pi Pico).
+     - Traces through 2-pin series resistors (e.g., 330Ω WS2812B data resistor, LED current-limiting resistors) and detects pull-up/pull-down and FSR voltage-divider resistors.
+     - Derives direct GPIO switches, direct/multiplexed ADC analog controls (`CD74HC4067`), quadrature rotary encoders (direct or shift-registered), daisy-chained `74HC165` shift registers in bit order, daisy-chained `WS2812B`/`SK6812` LED chains in pixel order, direct indicator LEDs, and I2C buses (`SSD1306`, `IS31FL3731`).
+     - Reports unsupported, ambiguous, or electrically invalid circuits explicitly (`CircuitIssue`: `Error`, `Unsupported`, `Ambiguous`, `Warning`) instead of guessing.
+3. **`layout: PhysicalLayout`**:
+   - Enclosure outline & mounting holes (mm).
+   - Zero, one, or multiple optional **`PcbAssembly`** boards imported from `.kicad_pcb` (`Edge.Cuts` outline segments, mounting holes, origin & rotation on the enclosure surface).
+   - **`SurfacePlacement`**s for imported KiCad parts (either `PcbImported` or `Manual`) and **`VirtualControl`**s (explicitly software/simulation-only with zero electrical circuitry).
+   - **`CompositeControl`**s that strictly reference existing imported electrical `ComponentId`s (e.g., an encoder + its surrounding WS2812B LEDs, or an FSR pad + its underglow LED) — never inventing circuitry.
+   - Visual **`ComponentGroup`**s.
+4. **`behaviour: BehaviourConfig` & `runtime: RuntimeConfig`**:
+   - Named MIDI layers, modifiers, capability-slot MIDI action bindings, bidirectional feedback rules, component parameter overrides, and layered physical-coordinate spatial LED effects.
 
 ---
 
-## 4. Spatial LED Simulation Engine
+## 3. KiCad Import Pipeline & Reviewable Reimports
 
-`SpatialLedEngine` computes the exact world-space `(x_mm, y_mm)` coordinates of every LED emitter (including composite sub-emitters rotated with their parent component) and evaluates the ordered `RuntimeConfig::effects` stack:
+### Schematic, Netlist, PCB & ERC Importers (`somatic-kicad`)
 
-- **Directional Waves** (`angle_deg`, `wavelength_mm`, `speed_mm_per_sec`, `Sine`/`Triangle`/`Sawtooth`/`Pulse`)
-- **Radial Ripples** (expanding Gaussian rings in mm/s with decay, either continuous or triggered at the actuated component's physical coordinates)
-- **Spatial Gradients** (`Linear`, `Radial`, `Conical` across enclosure mm coordinates with multi-stop color palettes and drift)
-- **Reactive Pulses** (localized glow bursts on control/MIDI hits)
-- **Bidirectional Feedback Overlays** (local control values, incoming MIDI CC/Notes, active layer indicators, and encoder ring meters)
-
-Layers composite via `Additive`, `Alpha Over`, `Screen`, or `Multiply` blend modes and render in real time over the physical CAD canvas.
-
----
-
-## 5. Project Format, Versioning & Validation
-
-- **Format**: Pretty-printed, deterministic UTF-8 JSON (`.somatic.json`) with an explicit semver `format_version` (`"1.0.0"`).
-- **Migrations**: `SomaticProject::from_json_str` validates the major version and routes through `migrate_project_value` before deserialization, enabling clean forward schema evolution.
-- **Validation**: `validate_project` checks all four domains and produces structured `Diagnostic` items with `DiagnosticTarget` links so clicking any diagnostic in the UI focuses the offending component, pin, bus, matrix, chain, or LED effect.
-  - Layout: unknown definitions (`LAY001`), out-of-enclosure bounds (`LAY002`), front-panel overlaps (`LAY003`).
-  - Topology: missing MCU (`TOP001`), invalid nodes/pins (`TOP002`–`TOP003`), analog-to-non-ADC mismatch (`TOP004`), I2C address collisions (`TOP005`), matrix bounds/duplicates (`TOP006`–`TOP007`), daisy-chain bounds/duplicates (`TOP008`–`TOP009`), pin conflicts across assignments/buses/matrices/chains (`TOP010`), unwired front-panel controls (`TOP011`).
-  - Behaviour & Runtime: layer integrity, MIDI range validation, duplicate MIDI mappings, empty LED palettes.
+- **Schematic Import (`.kicad_sch` / `.net`)**:
+  - When `kicad-cli` is present in `PATH` (or `KICAD_CLI`), Somatic invokes `kicad-cli sch export netlist --format kicadsexpr` and `kicad-cli sch erc --format json` automatically.
+  - When `kicad-cli` is unavailable (e.g. headless CI or offline machines), Somatic transparently falls back to its native Rust S-expression `.kicad_sch` parser (resolving `lib_symbols` pin geometry, transforms, wires, junctions, labels, global labels, and power nets via a Union-Find connectivity solver) and loads sidecar `.erc.json` reports when present.
+  - Pre-exported `.net` (`kicadsexpr`) files are also directly importable.
+- **Optional PCB Import (`.kicad_pcb`)**:
+  - Extracts `Edge.Cuts` geometry (`gr_rect`, `gr_line`, `gr_poly`), mounting holes, and footprints (`(at x y rot)`, `(path "/<uuid>")`, `Reference`) into a `PcbAssembly`.
+  - Multiple PCB assemblies (e.g. main control board + analog fader wing) can be positioned independently on the surface canvas.
+- **Reviewable Reimports (`somatic_core::reimport`)**:
+  - Reimporting a schematic computes a `SchematicReimportPlan` showing Added, Updated (preserving placements, groups, composites, parameter overrides, and MIDI bindings via stable UUID identities even across reference renames!), Removed (flagging affected bindings/composites), and Derived Circuit Issues before committing as a single undoable transaction.
+  - Reimporting a PCB computes a `PcbImportPlan` highlighting manually overridden surface positions so the designer can choose whether to preserve manual arrangements or apply updated PCB coordinates.
 
 ---
 
-## 6. Future Extension Boundaries (`somatic-integrations`)
+## 4. Headless Event-Processing Engine (`ControllerEngine`)
 
-Somatic intentionally keeps its core model independent of external EDA tools and firmware SDKs:
+All controller runtime simulation lives in `somatic_core::engine::ControllerEngine` with zero GUI dependencies, designed to mirror future embedded firmware execution:
 
-1. **Framework-Agnostic Controller IR (`ControllerIr` & `FirmwareBackend`)**:
-   - Compiles the project into a flat, self-contained `ControllerIr` containing resolved physical LED coordinates (`pixel_index -> (x_mm, y_mm)`), merged component parameters, hardware topology, MIDI behaviour, and spatial LED effects.
-   - Future code generators (Embassy/Rust, Pico SDK/C++, Teensy/Arduino, QMK/ZMK, Zephyr) implement `FirmwareBackend` against `ControllerIr`.
-   - `NeutralIrExportBackend` is provided out of the box to export `controller_ir.json` and `hardware_summary.txt`.
-2. **KiCad Schematic/PCB Import (`CadImporter` & `KiCadImporter`)**:
-   - Defines `CadImportPreview` (`ImportedFootprint` + `ImportedNet`) for extracting component positions and netlists from `.kicad_pcb`, `.kicad_sch`, and `.net` files.
-3. **Live Device Configuration (`LiveDeviceProtocol`)**:
-   - Trait boundary for device probing, pushing runtime configuration, streaming live LED frames, and polling scan-rate telemetry over MIDI SysEx, USB HID, or CDC Serial.
-4. **Hardware Learning (`HardwareLearnSession`)**:
-   - Stateful capture workflow (`Idle -> Listening -> Captured`) accepting GPIO pin, matrix cell, or live MIDI events to bind physical hardware directly to selected layout components.
+- **Inputs (`HardwareEvent`)**: `DigitalChange { pressed }`, `AnalogChange { raw_value }`, `EncoderDelta { steps }`, `PressureChange { force }`, `IncomingMidi`, and `Tick { dt_sec }`.
+- **Outputs (`ControllerOutput`)**: `Midi(EngineMidiEvent)`, `LayerChanged(LayerId)`, `ModifierChanged`, and `SpatialTrigger`.
+- **Correct Semantics**:
+  - True press and release (`NoteOn` on press, `NoteOff` on release; active-note tracking prevents stuck notes across layer switches).
+  - Momentary vs. Toggle switches and CC triggers.
+  - Momentary layer hold/return stack, Toggle layers, and Set layers.
+  - Momentary and Toggle modifiers selecting modifier-scoped MIDI bindings.
+  - Continuous analog shaping (deadzone, inversion, linear/log/exp/s-curve, CC deduplication), quadrature encoder relative/absolute modes, and FSR strike threshold + velocity curve + polyphonic aftertouch + release hysteresis.
+
+---
+
+## 5. Future Firmware & Live Device Boundaries (`somatic-integrations`)
+
+Somatic deliberately does not commit to a single firmware framework yet:
+
+- **`ControllerIr` & `FirmwareBackend`**: Compiles `DerivedTopology` + physical LED pixel `(x_mm, y_mm)` maps + `BehaviourConfig` + `RuntimeConfig` into a self-contained neutral JSON IR (`NeutralIrExportBackend`). Future Rust/Embassy, Pico SDK, Arduino, or QMK backends implement `FirmwareBackend` against `ControllerIr`.
+- **`LiveDeviceProtocol` & `HardwareLearnSession`**: Trait boundaries for future live device sync, LED frame streaming, telemetry, and hardware-assisted learning.

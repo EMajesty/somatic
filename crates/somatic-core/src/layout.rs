@@ -1,24 +1,123 @@
-use crate::geometry::{AlignMode, DistributeAxis, EnclosureSpec, RectMm, Vec2Mm};
-use crate::ids::{ComponentId, DefinitionId, GroupId};
-use crate::library::{
-    CapabilitySlot, ComponentCategory, ComponentDefinition, ComponentRegistry, CompositeMemberSpec,
-    Footprint, FootprintPrimitive, LedColorMode, LedEmitterSpec, MountingPlane, OutlineShape,
+use crate::geometry::{
+    AlignMode, DistributeAxis, EnclosureSpec, LineSegmentMm, MountingHole, RectMm, Vec2Mm,
 };
+use crate::hardware::ImportedHardware;
+use crate::ids::{AssemblyId, ComponentId, CompositeId, DefinitionId, GroupId};
+use crate::library::{ComponentDefinition, ComponentRegistry, LedColorMode};
 use serde::{Deserialize, Serialize};
 
+/// An optional physical PCB assembly imported from a `.kicad_pcb` file.
+/// Multiple assemblies can coexist on one controller enclosure surface.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ComponentInstance {
-    pub id: ComponentId,
-    pub definition_id: DefinitionId,
+pub struct PcbAssembly {
+    pub id: AssemblyId,
     pub name: String,
+    pub source_path: String,
+    pub origin_mm: Vec2Mm,
+    pub rotation_deg: f32,
+    pub board_size_mm: Vec2Mm,
+    #[serde(default)]
+    pub outline_segments_mm: Vec<LineSegmentMm>,
+    #[serde(default)]
+    pub mounting_holes: Vec<MountingHole>,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl PcbAssembly {
+    pub fn local_to_surface(&self, local_mm: Vec2Mm) -> Vec2Mm {
+        self.origin_mm + local_mm.rotate_deg(self.rotation_deg)
+    }
+
+    pub fn bounds_mm(&self) -> RectMm {
+        let center_local = Vec2Mm::new(self.board_size_mm.x * 0.5, self.board_size_mm.y * 0.5);
+        let center_world = self.local_to_surface(center_local);
+        RectMm::from_rotated_center_size(
+            center_world,
+            self.board_size_mm.x,
+            self.board_size_mm.y,
+            self.rotation_deg,
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PlacementSource {
+    PcbImported {
+        assembly_id: AssemblyId,
+        local_pos_mm: Vec2Mm,
+        local_rot_deg: f32,
+    },
+    Manual,
+    Virtual,
+}
+
+/// Physical surface placement for either an imported KiCad component or a virtual-only control.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SurfacePlacement {
+    pub component_id: ComponentId,
     pub position_mm: Vec2Mm,
     pub rotation_deg: f32,
+    pub source: PlacementSource,
     #[serde(default)]
     pub locked: bool,
     #[serde(default)]
     pub group_id: Option<GroupId>,
     #[serde(default)]
     pub notes: String,
+}
+
+/// Software/simulation-only control that carries zero electrical circuitry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VirtualControl {
+    pub id: ComponentId,
+    pub definition_id: DefinitionId,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositeKind {
+    IlluminatedEncoder,
+    RgbVelocityPad,
+    IlluminatedButton,
+    Custom,
+}
+
+impl CompositeKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::IlluminatedEncoder => "Illuminated Encoder",
+            Self::RgbVelocityPad => "RGB Velocity Pad",
+            Self::IlluminatedButton => "Illuminated Button",
+            Self::Custom => "Composite Control",
+        }
+    }
+}
+
+/// A logical composite control referencing existing imported electrical components
+/// (never inventing circuitry).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompositeControl {
+    pub id: CompositeId,
+    pub name: String,
+    pub kind: CompositeKind,
+    /// Primary interactive electrical component (e.g., encoder, FSR pad, or button).
+    pub primary_component: ComponentId,
+    /// Associated imported indicator / addressable RGB LEDs bound to this composite.
+    #[serde(default)]
+    pub led_components: Vec<ComponentId>,
+    /// All electrical components belonging to this composite (includes primary + LEDs).
+    pub member_components: Vec<ComponentId>,
+    #[serde(default)]
+    pub from_kicad_metadata: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,14 +138,23 @@ pub struct WorldLedEmitter {
     pub fixed_color: Option<[u8; 3]>,
 }
 
-/// Domain 1: Physical layout in millimetres.
+/// Physical controller surface layout: enclosure, optional PCB assemblies, placements,
+/// virtual-only controls, composites (referencing electrical parts), and visual groups.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PhysicalLayout {
     pub enclosure: EnclosureSpec,
     pub grid_pitch_mm: f32,
     pub snap_to_grid: bool,
     pub snap_to_guides: bool,
-    pub components: Vec<ComponentInstance>,
+    #[serde(default)]
+    pub assemblies: Vec<PcbAssembly>,
+    #[serde(default)]
+    pub placements: Vec<SurfacePlacement>,
+    #[serde(default)]
+    pub virtual_controls: Vec<VirtualControl>,
+    #[serde(default)]
+    pub composites: Vec<CompositeControl>,
+    #[serde(default)]
     pub groups: Vec<ComponentGroup>,
 }
 
@@ -57,112 +165,176 @@ impl Default for PhysicalLayout {
             grid_pitch_mm: 5.0,
             snap_to_grid: true,
             snap_to_guides: true,
-            components: Vec::new(),
+            assemblies: Vec::new(),
+            placements: Vec::new(),
+            virtual_controls: Vec::new(),
+            composites: Vec::new(),
             groups: Vec::new(),
         }
     }
 }
 
 impl PhysicalLayout {
-    pub fn component(&self, id: &ComponentId) -> Option<&ComponentInstance> {
-        self.components.iter().find(|c| &c.id == id)
+    pub fn placement(&self, id: &ComponentId) -> Option<&SurfacePlacement> {
+        self.placements.iter().find(|p| &p.component_id == id)
     }
 
-    pub fn component_mut(&mut self, id: &ComponentId) -> Option<&mut ComponentInstance> {
-        self.components.iter_mut().find(|c| &c.id == id)
+    pub fn placement_mut(&mut self, id: &ComponentId) -> Option<&mut SurfacePlacement> {
+        self.placements.iter_mut().find(|p| &p.component_id == id)
+    }
+
+    pub fn virtual_control(&self, id: &ComponentId) -> Option<&VirtualControl> {
+        self.virtual_controls.iter().find(|v| &v.id == id)
+    }
+
+    pub fn virtual_control_mut(&mut self, id: &ComponentId) -> Option<&mut VirtualControl> {
+        self.virtual_controls.iter_mut().find(|v| &v.id == id)
+    }
+
+    pub fn assembly(&self, id: &AssemblyId) -> Option<&PcbAssembly> {
+        self.assemblies.iter().find(|a| &a.id == id)
+    }
+
+    pub fn assembly_mut(&mut self, id: &AssemblyId) -> Option<&mut PcbAssembly> {
+        self.assemblies.iter_mut().find(|a| &a.id == id)
     }
 
     pub fn group(&self, id: &GroupId) -> Option<&ComponentGroup> {
         self.groups.iter().find(|g| &g.id == id)
     }
 
+    /// Resolve a component's definition (whether imported from KiCad or virtual-only).
+    pub fn resolve_definition<'a>(
+        &self,
+        id: &ComponentId,
+        hardware: &ImportedHardware,
+        registry: &'a ComponentRegistry,
+    ) -> Option<&'a ComponentDefinition> {
+        if let Some(imp) = hardware.component(id) {
+            return registry.get(imp.effective_definition_id());
+        }
+        if let Some(vc) = self.virtual_control(id) {
+            return registry.get(&vc.definition_id);
+        }
+        None
+    }
+
+    pub fn resolve_label(&self, id: &ComponentId, hardware: &ImportedHardware) -> String {
+        if let Some(imp) = hardware.component(id) {
+            return imp.display_name.clone();
+        }
+        if let Some(vc) = self.virtual_control(id) {
+            return vc.name.clone();
+        }
+        id.0.clone()
+    }
+
     pub fn component_bounds_mm(
         &self,
         id: &ComponentId,
+        hardware: &ImportedHardware,
         registry: &ComponentRegistry,
     ) -> Option<RectMm> {
-        let inst = self.component(id)?;
-        let (w, h) = registry
-            .get(&inst.definition_id)
+        let pl = self.placement(id)?;
+        let (w, h) = self
+            .resolve_definition(id, hardware, registry)
             .map(|d| (d.footprint.width_mm, d.footprint.height_mm))
             .unwrap_or((12.0, 12.0));
         Some(RectMm::from_rotated_center_size(
-            inst.position_mm,
+            pl.position_mm,
             w,
             h,
-            inst.rotation_deg,
+            pl.rotation_deg,
         ))
     }
 
-    pub fn add_component(
+    /// Place an existing imported KiCad component onto the physical surface (or move if already placed).
+    pub fn place_imported_component(&mut self, id: ComponentId, pos_mm: Vec2Mm) {
+        if let Some(existing) = self.placement_mut(&id) {
+            existing.position_mm = pos_mm;
+            existing.source = PlacementSource::Manual;
+        } else {
+            self.placements.push(SurfacePlacement {
+                component_id: id,
+                position_mm: pos_mm,
+                rotation_deg: 0.0,
+                source: PlacementSource::Manual,
+                locked: false,
+                group_id: None,
+                notes: String::new(),
+            });
+        }
+    }
+
+    /// Add a virtual-only control (explicitly zero electrical circuitry).
+    pub fn add_virtual_control(
         &mut self,
         definition_id: DefinitionId,
         name: impl Into<String>,
-        position_mm: Vec2Mm,
+        pos_mm: Vec2Mm,
     ) -> ComponentId {
-        let id = ComponentId::generate();
-        self.components.push(ComponentInstance {
+        let id = ComponentId::new(format!(
+            "virt_{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..8]
+        ));
+        self.virtual_controls.push(VirtualControl {
             id: id.clone(),
             definition_id,
             name: name.into(),
-            position_mm,
+        });
+        self.placements.push(SurfacePlacement {
+            component_id: id.clone(),
+            position_mm: pos_mm,
             rotation_deg: 0.0,
+            source: PlacementSource::Virtual,
             locked: false,
             group_id: None,
-            notes: String::new(),
+            notes: "Virtual control (no electrical hardware)".to_owned(),
         });
         id
     }
 
-    pub fn next_default_name(&self, short_name: &str) -> String {
-        let mut idx = 1usize;
-        loop {
-            let candidate = format!("{}_{:02}", short_name, idx);
-            if !self.components.iter().any(|c| c.name == candidate) {
-                return candidate;
+    /// Remove placements from the surface.
+    /// For imported KiCad components, this returns them to the Unplaced list without deleting hardware.
+    /// For virtual-only controls, this deletes the virtual control.
+    pub fn unplace_or_delete_virtual(&mut self, ids: &[ComponentId]) -> Vec<ComponentId> {
+        self.placements.retain(|p| !ids.contains(&p.component_id));
+        let mut deleted_virtuals = Vec::new();
+        self.virtual_controls.retain(|v| {
+            if ids.contains(&v.id) {
+                deleted_virtuals.push(v.id.clone());
+                false
+            } else {
+                true
             }
-            idx += 1;
-        }
-    }
-
-    pub fn duplicate_components(
-        &mut self,
-        ids: &[ComponentId],
-        offset_mm: Vec2Mm,
-    ) -> Vec<ComponentId> {
-        let mut created = Vec::new();
-        let originals: Vec<ComponentInstance> = self
-            .components
-            .iter()
-            .filter(|c| ids.contains(&c.id))
-            .cloned()
-            .collect();
-
-        for orig in originals {
-            let new_id = ComponentId::generate();
-            let base = orig
-                .name
-                .trim_end_matches(|ch: char| ch.is_ascii_digit() || ch == '_');
-            let prefix = if base.is_empty() { &orig.name } else { base };
-            let new_name = self.next_default_name(prefix);
-            self.components.push(ComponentInstance {
-                id: new_id.clone(),
-                definition_id: orig.definition_id,
-                name: new_name,
-                position_mm: orig.position_mm + offset_mm,
-                rotation_deg: orig.rotation_deg,
-                locked: false,
-                group_id: orig.group_id,
-                notes: orig.notes,
-            });
-            created.push(new_id);
-        }
-        created
-    }
-
-    pub fn remove_components(&mut self, ids: &[ComponentId]) {
-        self.components.retain(|c| !ids.contains(&c.id));
+        });
         self.prune_empty_groups();
+        deleted_virtuals
+    }
+
+    /// Move a PCB assembly and update all `PcbImported` placements attached to it.
+    pub fn translate_assembly(&mut self, assembly_id: &AssemblyId, new_origin_mm: Vec2Mm) {
+        let Some(asm) = self.assembly_mut(assembly_id) else {
+            return;
+        };
+        asm.origin_mm = new_origin_mm;
+        let asm_snap = asm.clone();
+        self.sync_assembly_placements(&asm_snap);
+    }
+
+    pub fn sync_assembly_placements(&mut self, asm: &PcbAssembly) {
+        for pl in &mut self.placements {
+            if let PlacementSource::PcbImported {
+                assembly_id,
+                local_pos_mm,
+                local_rot_deg,
+            } = &pl.source
+                && assembly_id == &asm.id
+            {
+                pl.position_mm = asm.local_to_surface(*local_pos_mm);
+                pl.rotation_deg = (local_rot_deg + asm.rotation_deg).rem_euclid(360.0);
+            }
+        }
     }
 
     pub fn group_components(
@@ -187,18 +359,18 @@ impl PhysicalLayout {
             name: name.into(),
             color,
         });
-        for c in &mut self.components {
-            if ids.contains(&c.id) {
-                c.group_id = Some(group_id.clone());
+        for pl in &mut self.placements {
+            if ids.contains(&pl.component_id) {
+                pl.group_id = Some(group_id.clone());
             }
         }
         Some(group_id)
     }
 
     pub fn ungroup_components(&mut self, ids: &[ComponentId]) {
-        for c in &mut self.components {
-            if ids.contains(&c.id) {
-                c.group_id = None;
+        for pl in &mut self.placements {
+            if ids.contains(&pl.component_id) {
+                pl.group_id = None;
             }
         }
         self.prune_empty_groups();
@@ -206,16 +378,76 @@ impl PhysicalLayout {
 
     pub fn prune_empty_groups(&mut self) {
         self.groups.retain(|g| {
-            self.components
+            self.placements
                 .iter()
-                .any(|c| c.group_id.as_ref() == Some(&g.id))
+                .any(|p| p.group_id.as_ref() == Some(&g.id))
         });
+    }
+
+    /// Create a composite control strictly referencing existing imported electrical components.
+    pub fn create_composite_from_electrical(
+        &mut self,
+        member_ids: &[ComponentId],
+        name: impl Into<String>,
+        hardware: &ImportedHardware,
+        registry: &ComponentRegistry,
+    ) -> Option<CompositeControl> {
+        let valid_members: Vec<ComponentId> = member_ids
+            .iter()
+            .filter(|id| hardware.component(id).is_some())
+            .cloned()
+            .collect();
+        if valid_members.len() < 2 {
+            return None;
+        }
+
+        let mut primary: Option<ComponentId> = None;
+        let mut leds = Vec::new();
+        let mut kind = CompositeKind::Custom;
+
+        for id in &valid_members {
+            if let Some(imp) = hardware.component(id)
+                && let Some(def) = registry.get(imp.effective_definition_id())
+            {
+                if def.has_led_emitters() {
+                    leds.push(id.clone());
+                } else if def.has_midi_capabilities() && primary.is_none() {
+                    primary = Some(id.clone());
+                    kind = match def.id.as_str() {
+                        "somatic.input.encoder" => CompositeKind::IlluminatedEncoder,
+                        "somatic.input.fsr_pad" => CompositeKind::RgbVelocityPad,
+                        "somatic.input.button" => CompositeKind::IlluminatedButton,
+                        _ => CompositeKind::Custom,
+                    };
+                }
+            }
+        }
+
+        let primary_component = primary.unwrap_or_else(|| valid_members[0].clone());
+        let composite = CompositeControl {
+            id: CompositeId::generate(),
+            name: name.into(),
+            kind,
+            primary_component,
+            led_components: leds,
+            member_components: valid_members,
+            from_kicad_metadata: false,
+        };
+        self.composites.push(composite.clone());
+        Some(composite)
+    }
+
+    pub fn composite_for_member(&self, id: &ComponentId) -> Option<&CompositeControl> {
+        self.composites
+            .iter()
+            .find(|c| c.member_components.contains(id))
     }
 
     pub fn align_components(
         &mut self,
         ids: &[ComponentId],
         mode: AlignMode,
+        hardware: &ImportedHardware,
         registry: &ComponentRegistry,
     ) {
         if ids.len() < 2 {
@@ -224,11 +456,14 @@ impl PhysicalLayout {
         let bounds: Vec<(ComponentId, RectMm)> = ids
             .iter()
             .filter_map(|id| {
-                let inst = self.component(id)?;
-                if inst.locked {
+                let pl = self.placement(id)?;
+                if pl.locked {
                     return None;
                 }
-                Some((id.clone(), self.component_bounds_mm(id, registry)?))
+                Some((
+                    id.clone(),
+                    self.component_bounds_mm(id, hardware, registry)?,
+                ))
             })
             .collect();
         if bounds.len() < 2 {
@@ -277,36 +512,34 @@ impl PhysicalLayout {
         };
 
         for (id, rect) in bounds {
-            if let Some(inst) = self.component_mut(&id) {
+            if let Some(pl) = self.placement_mut(&id) {
                 match mode {
-                    AlignMode::Left => inst.position_mm.x += target - rect.min.x,
-                    AlignMode::Right => inst.position_mm.x += target - rect.max.x,
-                    AlignMode::CenterX => inst.position_mm.x += target - rect.center().x,
-                    AlignMode::Top => inst.position_mm.y += target - rect.min.y,
-                    AlignMode::Bottom => inst.position_mm.y += target - rect.max.y,
-                    AlignMode::CenterY => inst.position_mm.y += target - rect.center().y,
+                    AlignMode::Left => pl.position_mm.x += target - rect.min.x,
+                    AlignMode::Right => pl.position_mm.x += target - rect.max.x,
+                    AlignMode::CenterX => pl.position_mm.x += target - rect.center().x,
+                    AlignMode::Top => pl.position_mm.y += target - rect.min.y,
+                    AlignMode::Bottom => pl.position_mm.y += target - rect.max.y,
+                    AlignMode::CenterY => pl.position_mm.y += target - rect.center().y,
+                }
+                if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                    pl.source = PlacementSource::Manual;
                 }
             }
         }
     }
 
-    pub fn distribute_components(
-        &mut self,
-        ids: &[ComponentId],
-        axis: DistributeAxis,
-        _registry: &ComponentRegistry,
-    ) {
+    pub fn distribute_components(&mut self, ids: &[ComponentId], axis: DistributeAxis) {
         if ids.len() < 3 {
             return;
         }
         let mut items: Vec<(ComponentId, Vec2Mm)> = ids
             .iter()
             .filter_map(|id| {
-                let inst = self.component(id)?;
-                if inst.locked {
+                let pl = self.placement(id)?;
+                if pl.locked {
                     return None;
                 }
-                Some((id.clone(), inst.position_mm))
+                Some((id.clone(), pl.position_mm))
             })
             .collect();
         if items.len() < 3 {
@@ -320,8 +553,11 @@ impl PhysicalLayout {
                 let last = items.last().unwrap().1.x;
                 let step = (last - first) / (items.len() - 1) as f32;
                 for (i, (id, _)) in items.iter().enumerate() {
-                    if let Some(inst) = self.component_mut(id) {
-                        inst.position_mm.x = first + step * i as f32;
+                    if let Some(pl) = self.placement_mut(id) {
+                        pl.position_mm.x = first + step * i as f32;
+                        if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                            pl.source = PlacementSource::Manual;
+                        }
                     }
                 }
             }
@@ -331,28 +567,35 @@ impl PhysicalLayout {
                 let last = items.last().unwrap().1.y;
                 let step = (last - first) / (items.len() - 1) as f32;
                 for (i, (id, _)) in items.iter().enumerate() {
-                    if let Some(inst) = self.component_mut(id) {
-                        inst.position_mm.y = first + step * i as f32;
+                    if let Some(pl) = self.placement_mut(id) {
+                        pl.position_mm.y = first + step * i as f32;
+                        if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                            pl.source = PlacementSource::Manual;
+                        }
                     }
                 }
             }
         }
     }
 
-    /// Compute exact world-space mm coordinates for all LED emitters on the enclosure.
-    pub fn world_led_emitters(&self, registry: &ComponentRegistry) -> Vec<WorldLedEmitter> {
+    /// World-space mm coordinates for every placed LED emitter on the controller surface.
+    pub fn world_led_emitters(
+        &self,
+        hardware: &ImportedHardware,
+        registry: &ComponentRegistry,
+    ) -> Vec<WorldLedEmitter> {
         let mut out = Vec::new();
-        for inst in &self.components {
-            let Some(def) = registry.get(&inst.definition_id) else {
+        for pl in &self.placements {
+            let Some(def) = self.resolve_definition(&pl.component_id, hardware, registry) else {
                 continue;
             };
             for emitter in &def.footprint.led_emitters {
-                let rotated = emitter.local_offset_mm.rotate_deg(inst.rotation_deg);
+                let rotated = emitter.local_offset_mm.rotate_deg(pl.rotation_deg);
                 out.push(WorldLedEmitter {
-                    component_id: inst.id.clone(),
-                    group_id: inst.group_id.clone(),
+                    component_id: pl.component_id.clone(),
+                    group_id: pl.group_id.clone(),
                     slot_id: emitter.slot_id.clone(),
-                    world_pos_mm: inst.position_mm + rotated,
+                    world_pos_mm: pl.position_mm + rotated,
                     radius_mm: emitter.radius_mm,
                     color_mode: emitter.color_mode,
                     fixed_color: emitter.fixed_color,
@@ -362,133 +605,26 @@ impl PhysicalLayout {
         out
     }
 
-    /// Synthesize a reusable composite ComponentDefinition from selected instances on the canvas.
-    pub fn create_composite_from_selection(
+    /// Return all imported KiCad components that are interactive/visible surface parts not yet placed.
+    pub fn unplaced_components<'a>(
         &self,
-        ids: &[ComponentId],
-        name: impl Into<String>,
+        hardware: &'a ImportedHardware,
         registry: &ComponentRegistry,
-    ) -> Option<ComponentDefinition> {
-        if ids.len() < 2 {
-            return None;
-        }
-        let selected: Vec<&ComponentInstance> = self
+        include_internal_ics: bool,
+    ) -> Vec<&'a crate::hardware::ImportedComponent> {
+        hardware
             .components
             .iter()
-            .filter(|c| ids.contains(&c.id))
-            .collect();
-        if selected.len() < 2 {
-            return None;
-        }
-
-        let mut min_x = f32::INFINITY;
-        let mut min_y = f32::INFINITY;
-        let mut max_x = f32::NEG_INFINITY;
-        let mut max_y = f32::NEG_INFINITY;
-        for inst in &selected {
-            if let Some(r) = self.component_bounds_mm(&inst.id, registry) {
-                min_x = min_x.min(r.min.x);
-                min_y = min_y.min(r.min.y);
-                max_x = max_x.max(r.max.x);
-                max_y = max_y.max(r.max.y);
-            }
-        }
-        let center = Vec2Mm::new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5);
-        let width_mm = (max_x - min_x).max(8.0);
-        let height_mm = (max_y - min_y).max(8.0);
-
-        let name = name.into();
-        let slug: String = name
-            .to_lowercase()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-
-        let mut primitives = Vec::new();
-        let mut led_emitters = Vec::new();
-        let mut capabilities = Vec::new();
-        let mut terminals = Vec::new();
-        let mut params = Vec::new();
-        let mut members = Vec::new();
-
-        for (idx, inst) in selected.iter().enumerate() {
-            let Some(def) = registry.get(&inst.definition_id) else {
-                continue;
-            };
-            let rel = inst.position_mm - center;
-            let prefix = format!("p{}", idx + 1);
-            members.push(CompositeMemberSpec {
-                sub_id: prefix.clone(),
-                definition_id: def.id.clone(),
-                local_offset_mm: rel,
-                rotation_deg: inst.rotation_deg,
-            });
-
-            primitives.push(FootprintPrimitive::Rect {
-                center_mm: rel,
-                width_mm: def.footprint.width_mm * 0.92,
-                height_mm: def.footprint.height_mm * 0.92,
-                corner_radius_mm: 1.5,
-                fill: Some([44, 50, 62]),
-                stroke: Some([118, 132, 150]),
-            });
-
-            for emitter in &def.footprint.led_emitters {
-                led_emitters.push(LedEmitterSpec {
-                    slot_id: format!("{}_{}", prefix, emitter.slot_id),
-                    local_offset_mm: rel + emitter.local_offset_mm.rotate_deg(inst.rotation_deg),
-                    radius_mm: emitter.radius_mm,
-                    color_mode: emitter.color_mode,
-                    fixed_color: emitter.fixed_color,
-                });
-            }
-
-            for cap in &def.capabilities {
-                capabilities.push(CapabilitySlot {
-                    id: format!("{}_{}", prefix, cap.id),
-                    label: format!("{} {}", inst.name, cap.label),
-                    kind: cap.kind.clone(),
-                    local_offset_mm: rel + cap.local_offset_mm.rotate_deg(inst.rotation_deg),
-                });
-            }
-
-            for t in &def.terminals {
-                if t.required {
-                    let mut cloned = t.clone();
-                    cloned.name = format!("{}_{}", prefix.to_uppercase(), t.name);
-                    terminals.push(cloned);
+            .filter(|c| self.placement(&c.id).is_none())
+            .filter(|c| {
+                let Some(def) = registry.get(c.effective_definition_id()) else {
+                    return true;
+                };
+                if def.is_passive() {
+                    return false;
                 }
-            }
-
-            for p in &def.params {
-                let mut cloned = p.clone();
-                cloned.key = format!("{}_{}", prefix, p.key);
-                cloned.label = format!("{} {}", inst.name, p.label);
-                cloned.slot_id = p.slot_id.as_ref().map(|s| format!("{}_{}", prefix, s));
-                params.push(cloned);
-            }
-        }
-
-        Some(ComponentDefinition {
-            id: DefinitionId::new(format!("user.composite.{}", slug)),
-            name: name.clone(),
-            short_name: name.chars().take(6).collect::<String>().to_uppercase(),
-            category: ComponentCategory::Composite,
-            mounting: MountingPlane::FrontPanel,
-            description: format!("User-defined composite ({} members).", selected.len()),
-            footprint: Footprint {
-                width_mm,
-                height_mm,
-                outline: OutlineShape::Rect {
-                    corner_radius_mm: 2.0,
-                },
-                primitives,
-                led_emitters,
-            },
-            capabilities,
-            terminals,
-            params,
-            composite_members: members,
-        })
+                include_internal_ics || def.class.is_surface_control()
+            })
+            .collect()
     }
 }

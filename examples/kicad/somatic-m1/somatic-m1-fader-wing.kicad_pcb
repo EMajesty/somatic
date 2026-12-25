@@ -1,0 +1,15 @@
+(kicad_pcb
+  (version 20240108)
+  (generator "somatic-reference-fixture")
+  (generator_version "8.0")
+  (general (thickness 1.6))
+
+  ;; Optional secondary 52 x 110 mm analog wing PCB assembly
+  (gr_rect (start 20 20) (end 72 130) (layer "Edge.Cuts") (stroke (width 0.15)))
+
+  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 26 26) (property "Reference" "H5") (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2)))
+  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 66 124) (property "Reference" "H6") (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2)))
+
+  (footprint "Potentiometer_THT:Potentiometer_Alps_RK09K" (layer "F.Cu") (at 46 42 0) (path "/30000000-0000-4000-8000-000000000001") (property "Reference" "RV1"))
+  (footprint "Potentiometer_THT:Potentiometer_Bourns_PTA60_Slide" (layer "F.Cu") (at 46 92 0) (path "/30000000-0000-4000-8000-000000000002") (property "Reference" "RV2"))
+)

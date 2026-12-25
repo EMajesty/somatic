@@ -1,0 +1,45 @@
+(kicad_pcb
+  (version 20240108)
+  (generator "somatic-reference-fixture")
+  (generator_version "8.0")
+  (general (thickness 1.6))
+
+  ;; 170 x 110 mm main control board outline on Edge.Cuts (board origin at 100, 50)
+  (gr_rect (start 100 50) (end 270 160) (layer "Edge.Cuts") (stroke (width 0.15)))
+
+  ;; Mounting holes (M3)
+  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 106 56) (property "Reference" "H1") (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2)))
+  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 264 56) (property "Reference" "H2") (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2)))
+  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 106 154) (property "Reference" "H3") (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2)))
+  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 264 154) (property "Reference" "H4") (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2)))
+
+  ;; Top Row: Illuminated Encoders + OLED + Illuminated Transport Buttons
+  (footprint "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch" (layer "F.Cu") (at 126 74 0) (path "/40000000-0000-4000-8000-000000000001") (property "Reference" "ENC1"))
+  (footprint "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm" (layer "F.Cu") (at 115 74 0) (path "/60000000-0000-4000-8000-000000000001") (property "Reference" "D1"))
+  (footprint "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm" (layer "F.Cu") (at 137 74 0) (path "/60000000-0000-4000-8000-000000000002") (property "Reference" "D2"))
+
+  (footprint "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch" (layer "F.Cu") (at 162 74 0) (path "/40000000-0000-4000-8000-000000000002") (property "Reference" "ENC2"))
+  (footprint "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm" (layer "F.Cu") (at 162 61 0) (path "/60000000-0000-4000-8000-000000000006") (property "Reference" "D6"))
+
+  (footprint "Display:OLED_SSD1306_0.96in" (layer "F.Cu") (at 204 74 0) (path "/80000000-0000-4000-8000-000000000001") (property "Reference" "DISP1"))
+
+  (footprint "Button_Switch_THT:SW_PUSH_12mm" (layer "F.Cu") (at 242 66 0) (path "/20000000-0000-4000-8000-000000000001") (property "Reference" "SW1"))
+  (footprint "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm" (layer "F.Cu") (at 242 66 0) (path "/60000000-0000-4000-8000-000000000004") (property "Reference" "D4"))
+
+  (footprint "Button_Switch_THT:SW_PUSH_12mm" (layer "F.Cu") (at 242 84 0) (path "/20000000-0000-4000-8000-000000000002") (property "Reference" "SW2"))
+  (footprint "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm" (layer "F.Cu") (at 242 84 0) (path "/60000000-0000-4000-8000-000000000005") (property "Reference" "D5"))
+
+  ;; Bottom Row: RGB Velocity FSR Pad + 4 Shift-Registered Drum/Layer Buttons
+  (footprint "Somatic:FSR_Pad_26mm" (layer "F.Cu") (at 126 122 0) (path "/30000000-0000-4000-8000-000000000003") (property "Reference" "FSR1"))
+  (footprint "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm" (layer "F.Cu") (at 126 122 0) (path "/60000000-0000-4000-8000-000000000003") (property "Reference" "D3"))
+
+  (footprint "Button_Switch_THT:SW_PUSH_12mm" (layer "F.Cu") (at 162 122 0) (path "/20000000-0000-4000-8000-000000000003") (property "Reference" "SW3"))
+  (footprint "Button_Switch_THT:SW_PUSH_12mm" (layer "F.Cu") (at 186 122 0) (path "/20000000-0000-4000-8000-000000000004") (property "Reference" "SW4"))
+  (footprint "Button_Switch_THT:SW_PUSH_12mm" (layer "F.Cu") (at 210 122 0) (path "/20000000-0000-4000-8000-000000000005") (property "Reference" "SW5"))
+  (footprint "Button_Switch_THT:SW_PUSH_12mm" (layer "F.Cu") (at 242 122 0) (path "/20000000-0000-4000-8000-000000000006") (property "Reference" "SW6"))
+
+  ;; Rear PCB ICs (Pico + 74HC165 chain)
+  (footprint "Module:RPi_Pico_SMD_TH" (layer "B.Cu") (at 185 144 90) (path "/10000000-0000-4000-8000-000000000001") (property "Reference" "U1"))
+  (footprint "Package_SO:SOIC-16" (layer "B.Cu") (at 135 144 90) (path "/50000000-0000-4000-8000-000000000001") (property "Reference" "U2"))
+  (footprint "Package_SO:SOIC-16" (layer "B.Cu") (at 112 144 90) (path "/50000000-0000-4000-8000-000000000002") (property "Reference" "U3"))
+)

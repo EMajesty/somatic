@@ -1,18 +1,17 @@
 use serde::{Deserialize, Serialize};
 use somatic_core::{
-    BehaviourConfig, BusDefinition, ComponentId, ComponentRegistry, DaisyChainConfig,
-    DaisyChainKind, HardwareNode, MatrixConfig, PinAssignment, RuntimeConfig, SomaticProject,
-    ValidationReport, Vec2Mm, validate_project,
+    BehaviourConfig, ComponentId, ComponentRegistry, CompositeControl, DerivedTopology,
+    RuntimeConfig, SomaticProject, ValidationReport, Vec2Mm, validate_project,
 };
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-pub const CONTROLLER_IR_VERSION: &str = "0.1.0";
+pub const CONTROLLER_IR_VERSION: &str = "0.2.0";
 
 #[derive(Debug, Error)]
 pub enum IrCompileError {
     #[error(
-        "Project failed validation with {error_count} error(s); fix errors before compiling IR"
+        "Project failed validation with {error_count} error(s); resolve errors before compiling IR"
     )]
     ValidationFailed { error_count: usize },
 }
@@ -22,35 +21,31 @@ pub struct IrLedPixel {
     pub chain_id: String,
     pub pixel_index: usize,
     pub component_id: ComponentId,
-    pub slot_id: String,
+    pub reference: String,
     pub position_mm: Vec2Mm,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IrControlDescriptor {
     pub component_id: ComponentId,
-    pub name: String,
+    pub reference: String,
+    pub display_name: String,
     pub definition_id: String,
-    pub position_mm: Vec2Mm,
+    pub position_mm: Option<Vec2Mm>,
     pub capabilities: Vec<String>,
     pub params: BTreeMap<String, serde_json::Value>,
 }
 
-/// Framework-agnostic intermediate representation of a Somatic controller project.
-///
-/// Future firmware backends (Embassy/Rust, QMK, Arduino/Teensy, C++/Pico SDK, etc.)
-/// consume this compiled IR without coupling to Somatic's editor state or UI.
+/// Framework-agnostic intermediate representation compiled from KiCad-derived hardware
+/// topology, surface placements, MIDI behaviour, and spatial LED runtime configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ControllerIr {
     pub ir_version: String,
     pub project_name: String,
     pub enclosure_mm: [f32; 2],
-    pub hardware_nodes: Vec<HardwareNode>,
-    pub pin_assignments: Vec<PinAssignment>,
-    pub buses: Vec<BusDefinition>,
-    pub matrices: Vec<MatrixConfig>,
-    pub daisy_chains: Vec<DaisyChainConfig>,
+    pub derived_hardware: DerivedTopology,
     pub controls: Vec<IrControlDescriptor>,
+    pub composites: Vec<CompositeControl>,
     pub led_map: Vec<IrLedPixel>,
     pub behaviour: BehaviourConfig,
     pub runtime: RuntimeConfig,
@@ -62,51 +57,49 @@ impl ControllerIr {
         registry: &ComponentRegistry,
         allow_validation_errors: bool,
     ) -> Result<(Self, ValidationReport), IrCompileError> {
-        let report = validate_project(project, registry);
+        let (derived, report) = validate_project(project, registry);
         if !allow_validation_errors && !report.is_valid() {
             return Err(IrCompileError::ValidationFailed {
                 error_count: report.error_count(),
             });
         }
 
-        let emitters = project.layout.world_led_emitters(registry);
+        let emitters = project
+            .layout
+            .world_led_emitters(&project.hardware, registry);
 
         let mut led_map = Vec::new();
-        for chain in &project.topology.daisy_chains {
-            if chain.kind != DaisyChainKind::AddressableLedWs2812 {
-                continue;
-            }
-            for entry in &chain.entries {
+        for chain in &derived.led_chains {
+            for px in &chain.pixels {
                 let pos = emitters
                     .iter()
-                    .find(|e| {
-                        e.component_id == entry.component_id && e.slot_id == entry.slot_or_terminal
-                    })
+                    .find(|e| e.component_id == px.component_id)
                     .map(|e| e.world_pos_mm)
                     .or_else(|| {
                         project
                             .layout
-                            .component(&entry.component_id)
-                            .map(|c| c.position_mm)
+                            .placement(&px.component_id)
+                            .map(|p| p.position_mm)
                     })
                     .unwrap_or(Vec2Mm::ZERO);
-
                 led_map.push(IrLedPixel {
-                    chain_id: chain.id.0.clone(),
-                    pixel_index: entry.index,
-                    component_id: entry.component_id.clone(),
-                    slot_id: entry.slot_or_terminal.clone(),
+                    chain_id: chain.id.clone(),
+                    pixel_index: px.pixel_index,
+                    component_id: px.component_id.clone(),
+                    reference: px.reference.clone(),
                     position_mm: pos,
                 });
             }
         }
-        led_map.sort_by_key(|p| (p.chain_id.clone(), p.pixel_index));
 
         let mut controls = Vec::new();
-        for comp in &project.layout.components {
-            let Some(def) = registry.get(&comp.definition_id) else {
+        for comp in &project.hardware.components {
+            let Some(def) = registry.get(comp.effective_definition_id()) else {
                 continue;
             };
+            if def.is_passive() {
+                continue;
+            }
             let mut merged_params = BTreeMap::new();
             for schema in &def.params {
                 let val = project
@@ -119,9 +112,10 @@ impl ControllerIr {
             }
             controls.push(IrControlDescriptor {
                 component_id: comp.id.clone(),
-                name: comp.name.clone(),
-                definition_id: comp.definition_id.0.clone(),
-                position_mm: comp.position_mm,
+                reference: comp.reference.clone(),
+                display_name: comp.display_name.clone(),
+                definition_id: def.id.0.clone(),
+                position_mm: project.layout.placement(&comp.id).map(|p| p.position_mm),
                 capabilities: def
                     .capabilities
                     .iter()
@@ -138,12 +132,9 @@ impl ControllerIr {
                 project.layout.enclosure.width_mm,
                 project.layout.enclosure.height_mm,
             ],
-            hardware_nodes: project.topology.nodes.clone(),
-            pin_assignments: project.topology.pin_assignments.clone(),
-            buses: project.topology.buses.clone(),
-            matrices: project.topology.matrices.clone(),
-            daisy_chains: project.topology.daisy_chains.clone(),
+            derived_hardware: derived,
             controls,
+            composites: project.layout.composites.clone(),
             led_map,
             behaviour: project.behaviour.clone(),
             runtime: project.runtime.clone(),

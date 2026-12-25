@@ -2,13 +2,14 @@
 resolver = "2"
 members = [
     "crates/somatic-core",
+    "crates/somatic-kicad",
     "crates/somatic-integrations",
     "crates/somatic-midi",
     "crates/somatic-app",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/somatic-cc/somatic"
@@ -17,6 +18,7 @@ authors = ["Somatic Contributors"]
 
 [workspace.dependencies]
 somatic-core = { path = "crates/somatic-core" }
+somatic-kicad = { path = "crates/somatic-kicad" }
 somatic-integrations = { path = "crates/somatic-integrations" }
 somatic-midi = { path = "crates/somatic-midi" }
 

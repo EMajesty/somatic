@@ -1,12 +1,12 @@
 use crate::behaviour::{FeedbackSource, FeedbackTargetMode};
+use crate::engine::ControllerEngine;
 use crate::geometry::Vec2Mm;
-use crate::ids::{ComponentId, EffectId, LayerId};
+use crate::ids::{ComponentId, EffectId};
 use crate::library::{ComponentRegistry, LedColorMode};
 use crate::project::SomaticProject;
 use crate::runtime::{
     BlendMode, ColorStop, EffectTrigger, GradientShape, SpatialEffectKind, Waveform,
 };
-use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
 pub struct TriggerEvent {
@@ -21,10 +21,6 @@ pub struct TriggerEvent {
 pub struct SpatialLedRuntimeState {
     pub time_sec: f32,
     pub playing: bool,
-    pub active_layer: LayerId,
-    pub control_values: BTreeMap<ComponentId, f32>,
-    pub midi_cc_values: BTreeMap<(u8, u8), f32>,
-    pub midi_note_values: BTreeMap<(u8, u8), f32>,
     pub triggers: Vec<TriggerEvent>,
 }
 
@@ -33,10 +29,6 @@ impl Default for SpatialLedRuntimeState {
         Self {
             time_sec: 0.0,
             playing: true,
-            active_layer: LayerId::new("layer_main"),
-            control_values: BTreeMap::new(),
-            midi_cc_values: BTreeMap::new(),
-            midi_note_values: BTreeMap::new(),
             triggers: Vec::new(),
         }
     }
@@ -47,7 +39,6 @@ impl SpatialLedRuntimeState {
         if self.playing {
             self.time_sec += dt_sec.max(0.0);
         }
-        // Expire old transient triggers after 6 seconds
         let now = self.time_sec;
         self.triggers.retain(|t| now - t.started_at_sec < 6.0);
     }
@@ -88,16 +79,19 @@ impl SpatialLedEngine {
     pub fn evaluate(
         project: &SomaticProject,
         registry: &ComponentRegistry,
-        state: &SpatialLedRuntimeState,
+        led_state: &SpatialLedRuntimeState,
+        engine: &ControllerEngine,
     ) -> Vec<EvaluatedLed> {
-        let emitters = project.layout.world_led_emitters(registry);
+        let emitters = project
+            .layout
+            .world_led_emitters(&project.hardware, registry);
         let brightness = project
             .runtime
             .device_prefs
             .global_brightness
             .clamp(0.0, 1.0);
         let bpm_scale = (project.runtime.device_prefs.bpm / 120.0).clamp(0.1, 4.0);
-        let t = state.time_sec * bpm_scale;
+        let t = led_state.time_sec * bpm_scale;
 
         let mut results = Vec::with_capacity(emitters.len());
 
@@ -118,7 +112,7 @@ impl SpatialLedEngine {
                     effect,
                     emitter.world_pos_mm,
                     t,
-                    state,
+                    led_state,
                     project.layout.enclosure.width_mm,
                     project.layout.enclosure.height_mm,
                 );
@@ -129,9 +123,20 @@ impl SpatialLedEngine {
                 }
             }
 
-            // Apply bidirectional MIDI / control feedback rules targeting this component
+            // Resolve feedback rules targeting this LED directly OR via a CompositeControl
+            let composite_parent = project.layout.composite_for_member(&emitter.component_id);
+            let led_index_in_composite = composite_parent.and_then(|comp| {
+                comp.led_components
+                    .iter()
+                    .position(|id| id == &emitter.component_id)
+                    .map(|idx| (idx, comp.led_components.len().max(1)))
+            });
+
             for binding in &project.behaviour.bindings {
-                if binding.component_id != emitter.component_id {
+                let targets_this_led = binding.component_id == emitter.component_id
+                    || composite_parent
+                        .is_some_and(|comp| comp.primary_component == binding.component_id);
+                if !targets_this_led {
                     continue;
                 }
                 let Some(ref fb) = binding.feedback else {
@@ -140,24 +145,25 @@ impl SpatialLedEngine {
                 if !fb.enabled {
                     continue;
                 }
+
                 let value = match &fb.source {
-                    FeedbackSource::LocalControlValue => state
+                    FeedbackSource::LocalControlValue => engine
                         .control_values
-                        .get(&emitter.component_id)
+                        .get(&binding.component_id)
                         .copied()
                         .unwrap_or(0.0),
-                    FeedbackSource::IncomingMidiCc { channel, cc } => state
-                        .midi_cc_values
+                    FeedbackSource::IncomingMidiCc { channel, cc } => engine
+                        .midi_cc_feedback
                         .get(&(*channel, *cc))
                         .copied()
                         .unwrap_or(0.0),
-                    FeedbackSource::IncomingMidiNote { channel, note } => state
-                        .midi_note_values
+                    FeedbackSource::IncomingMidiNote { channel, note } => engine
+                        .midi_note_feedback
                         .get(&(*channel, *note))
                         .copied()
                         .unwrap_or(0.0),
                     FeedbackSource::ActiveLayerIndicator => {
-                        if binding.layer_id == state.active_layer {
+                        if binding.layer_id == engine.active_layer {
                             1.0
                         } else {
                             0.12
@@ -181,15 +187,9 @@ impl SpatialLedEngine {
                         accum = blend_rgb(accum, c, 0.85, BlendMode::Alpha);
                     }
                     FeedbackTargetMode::EncoderRingMeter => {
-                        // Light up emitter slots led_ring_0..3 progressively by value
-                        let ring_idx = emitter
-                            .slot_id
-                            .rsplit('_')
-                            .next()
-                            .and_then(|s| s.parse::<usize>().ok())
-                            .unwrap_or(0);
-                        let threshold = (ring_idx as f32 + 0.5) / 4.0;
-                        let lit = ((value - threshold + 0.25) / 0.25).clamp(0.0, 1.0);
+                        let (ring_idx, ring_total) = led_index_in_composite.unwrap_or((0, 1));
+                        let threshold = (ring_idx as f32 + 0.5) / ring_total as f32;
+                        let lit = ((value - threshold + 0.3) / 0.3).clamp(0.0, 1.0);
                         if lit > 0.01 {
                             let c = rgb_u8_to_f32(fb.on_color);
                             accum = blend_rgb(accum, c, lit, BlendMode::Add);
@@ -200,7 +200,6 @@ impl SpatialLedEngine {
                 }
             }
 
-            // Respect monochrome LED tint if fixed_color is configured
             let final_rgb = if emitter.color_mode == LedColorMode::Monochrome {
                 let lum = (0.299 * accum[0] + 0.587 * accum[1] + 0.114 * accum[2]).clamp(0.0, 1.0);
                 let tint = rgb_u8_to_f32(emitter.fixed_color.unwrap_or([255, 180, 50]));

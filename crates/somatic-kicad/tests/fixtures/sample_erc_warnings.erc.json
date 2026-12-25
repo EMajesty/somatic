@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schemas.kicad.org/erc.v1.json",
+  "source": "ambiguous_and_errors.kicad_sch",
+  "date": "2026-12-25T14:50:00Z",
+  "kicad_version": "8.0.6",
+  "sheets": [
+    {
+      "path": "/",
+      "violations": [
+        {
+          "type": "pin_not_connected",
+          "severity": "error",
+          "description": "Pin not connected",
+          "items": [
+            {
+              "description": "Symbol ENC1 Pin B [Passive, Line]",
+              "pos": { "x": 92.38, "y": 100.08 }
+            }
+          ]
+        },
+        {
+          "type": "power_pin_not_driven",
+          "severity": "warning",
+          "description": "Input Power pin not driven by any Output Power pins",
+          "items": [
+            {
+              "description": "Symbol U1 Pin 38 [GND, Power input]",
+              "pos": { "x": 65.24, "y": 60.16 }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,26 +1,25 @@
-use crate::state::{DockTab, SomaticApp, TopologySubTab};
+use crate::state::{DockTab, SomaticApp};
 use crate::theme::{
-    ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_ROSE, ACCENT_VIOLET, BG_SURFACE,
-    BORDER_HAIRLINE, TEXT_MUTED,
+    ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_ROSE, ACCENT_VIOLET, TEXT_MUTED,
 };
-use egui::{CornerRadius, Frame, RichText, Stroke, Ui};
+use egui::{RichText, Ui};
 use somatic_core::{DiagnosticTarget, Severity};
 use somatic_integrations::{
-    CadImporter, ControllerIr, FirmwareBackend, HardwareLearnEvent, HardwareLearnState,
-    KiCadImporter, NeutralIrExportBackend,
+    ControllerIr, FirmwareBackend, HardwareLearnEvent, HardwareLearnState, NeutralIrExportBackend,
 };
 use somatic_midi::{MidiDirection, MidiMessage};
 
 pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
     let err_n = app.validation.error_count();
     let warn_n = app.validation.warning_count();
+    let erc_n = app.validation.erc_count();
     let info_n = app
         .validation
         .diagnostics
         .len()
         .saturating_sub(err_n + warn_n);
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.toggle_value(
             &mut app.diag_show_errors,
             RichText::new(format!("Errors ({err_n})")).color(if err_n > 0 {
@@ -42,13 +41,25 @@ pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
             RichText::new(format!("Info ({info_n})")).color(ACCENT_CYAN),
         );
         ui.separator();
-        if ui.small_button("Re-run Validation").clicked() {
+        ui.label(
+            RichText::new(format!("KiCad ERC: {erc_n}"))
+                .monospace()
+                .size(10.5)
+                .color(if erc_n > 0 {
+                    ACCENT_AMBER
+                } else {
+                    ACCENT_EMERALD
+                }),
+        );
+        if ui.small_button("Re-run Checks").clicked() {
             app.revalidate();
         }
         if err_n == 0 && warn_n == 0 {
             ui.label(
-                RichText::new("Project passes all physical, topology & behaviour checks.")
-                    .color(ACCENT_EMERALD),
+                RichText::new(
+                    "Project passes KiCad ERC, derived circuit, layout & behaviour checks.",
+                )
+                .color(ACCENT_EMERALD),
             );
         }
     });
@@ -75,6 +86,12 @@ pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
 
             ui.horizontal(|ui| {
                 ui.label(RichText::new(badge).monospace().strong().color(col));
+                ui.label(
+                    RichText::new(format!("[{}]", diag.domain.label()))
+                        .monospace()
+                        .size(10.0)
+                        .color(ACCENT_VIOLET),
+                );
                 ui.label(RichText::new(&diag.code).monospace().color(TEXT_MUTED));
                 if ui
                     .link(&diag.message)
@@ -93,22 +110,20 @@ pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 app.selected_components = vec![cid];
                 app.focus_tab(DockTab::Canvas);
             }
-            DiagnosticTarget::HardwareNode(nid) => {
-                app.selected_topology_node = Some(nid);
-                app.topology_subtab = TopologySubTab::Pins;
-                app.focus_tab(DockTab::Topology);
+            DiagnosticTarget::Composite(comp_id) => {
+                if let Some(c) = app
+                    .project
+                    .layout
+                    .composites
+                    .iter()
+                    .find(|c| c.id == comp_id)
+                {
+                    app.selected_components = c.member_components.clone();
+                }
+                app.focus_tab(DockTab::Canvas);
             }
-            DiagnosticTarget::Bus(_) => {
-                app.topology_subtab = TopologySubTab::Buses;
-                app.focus_tab(DockTab::Topology);
-            }
-            DiagnosticTarget::Matrix(_) => {
-                app.topology_subtab = TopologySubTab::Matrices;
-                app.focus_tab(DockTab::Topology);
-            }
-            DiagnosticTarget::Chain(_) => {
-                app.topology_subtab = TopologySubTab::DaisyChains;
-                app.focus_tab(DockTab::Topology);
+            DiagnosticTarget::HardwarePanel => {
+                app.focus_tab(DockTab::Hardware);
             }
             DiagnosticTarget::Effect(eid) => {
                 app.selected_effect = Some(eid);
@@ -122,7 +137,6 @@ pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
 }
 
 pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
-    // Device selection row
     ui.horizontal_wrapped(|ui| {
         ui.label("MIDI In:");
         let active_in = app.midi.active_input().unwrap_or("Disconnected").to_owned();
@@ -190,7 +204,6 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
         );
     });
 
-    // Quick Test Sender + Filter bar
     ui.horizontal_wrapped(|ui| {
         ui.label("Test Ch:");
         ui.add(egui::DragValue::new(&mut app.midi_test_channel).range(1..=16));
@@ -202,7 +215,7 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 note: app.midi_test_note,
                 velocity: 112,
             };
-            app.emit_simulated_midi(msg, None);
+            let _ = app.midi.send(msg);
         }
         ui.separator();
         ui.label("CC:");
@@ -215,7 +228,7 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 cc: app.midi_test_cc,
                 value: app.midi_test_val,
             };
-            app.emit_simulated_midi(msg, None);
+            let _ = app.midi.send(msg);
         }
         ui.separator();
         ui.add(
@@ -288,14 +301,20 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
 }
 
 pub fn show_integrations_panel(app: &mut SomaticApp, ui: &mut Ui) {
-    ui.columns(3, |cols| {
-        // Column 1: Neutral Firmware IR Export
+    ui.columns(2, |cols| {
+        // Column 1: Neutral Controller IR Export (derived from KiCad + Somatic behaviour)
         cols[0].vertical(|ui| {
-            ui.label(RichText::new("Firmware IR (Framework-Agnostic)").strong().color(ACCENT_CYAN));
             ui.label(
-                RichText::new("Compiles layout, topology, MIDI & LED map into neutral ControllerIr without committing to a firmware SDK.")
-                    .size(10.5)
-                    .color(TEXT_MUTED),
+                RichText::new("Neutral Controller IR (Firmware Boundary)")
+                    .strong()
+                    .color(ACCENT_CYAN),
+            );
+            ui.label(
+                RichText::new(
+                    "Compiles KiCad-derived hardware, surface LED coordinates, MIDI layers & spatial effects into framework-agnostic ControllerIr JSON.",
+                )
+                .size(10.5)
+                .color(TEXT_MUTED),
             );
             ui.horizontal(|ui| {
                 if ui.button("Compile IR Preview").clicked() {
@@ -328,57 +347,30 @@ pub fn show_integrations_panel(app: &mut SomaticApp, ui: &mut Ui) {
             if let Some(ref preview) = app.ir_preview_cache {
                 egui::ScrollArea::vertical()
                     .id_salt("ir_preview_scroll")
-                    .max_height(140.0)
+                    .max_height(145.0)
                     .show(ui, |ui| {
-                        let snippet: String = preview.lines().take(40).collect::<Vec<_>>().join("\n");
+                        let snippet: String =
+                            preview.lines().take(42).collect::<Vec<_>>().join("\n");
                         ui.label(RichText::new(snippet).monospace().size(9.5));
                     });
             }
         });
 
-        // Column 2: KiCad Schematic / PCB Importer Boundary
+        // Column 2: Hardware Learning & Live Device Protocol
         cols[1].vertical(|ui| {
-            ui.label(RichText::new("KiCad Import Boundary").strong().color(ACCENT_AMBER));
             ui.label(
-                RichText::new("Inspects .kicad_pcb / .kicad_sch S-expressions through the CadImporter trait.")
-                    .size(10.5)
-                    .color(TEXT_MUTED),
+                RichText::new("Hardware Learning & Live Protocol")
+                    .strong()
+                    .color(ACCENT_EMERALD),
             );
-            if ui.button("Inspect KiCad File...").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("KiCad Files", &["kicad_pcb", "kicad_sch", "net"])
-                    .pick_file()
-            {
-                let importer = KiCadImporter;
-                match importer.preview_import(&path) {
-                    Ok(preview) => app.kicad_preview = Some(preview),
-                    Err(e) => app.status_banner = Some(format!("KiCad import error: {e}")),
-                }
-            }
-            if let Some(ref prev) = app.kicad_preview {
-                Frame::new()
-                    .fill(BG_SURFACE)
-                    .stroke(Stroke::new(1.0_f32, BORDER_HAIRLINE))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(5.0)
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(format!("Format: {:?}", prev.source_format)).monospace().size(10.0));
-                        for note in &prev.notes {
-                            ui.label(RichText::new(note).size(10.0).color(TEXT_MUTED));
-                        }
-                    });
-            }
-        });
-
-        // Column 3: Hardware Learning & Live Device Protocol
-        cols[2].vertical(|ui| {
-            ui.label(RichText::new("Hardware Learning & Live Protocol").strong().color(ACCENT_EMERALD));
             match app.learn_session.state.clone() {
                 HardwareLearnState::Idle => {
                     ui.label(
-                        RichText::new("Idle. Select a component in Inspector and click 'Hardware Learn', or start below:")
-                            .size(10.5)
-                            .color(TEXT_MUTED),
+                        RichText::new(
+                            "Idle. Select an imported component and click 'Hardware Learn' to capture live GPIO/MIDI events.",
+                        )
+                        .size(10.5)
+                        .color(TEXT_MUTED),
                     );
                     if let Some(cid) = app.selected_components.first().cloned()
                         && ui.button(format!("Learn Selected ({cid})")).clicked()
@@ -392,19 +384,18 @@ pub fn show_integrations_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 } => {
                     ui.label(
                         RichText::new(format!(
-                            "LISTENING for {target_component}.{target_slot} — actuate hardware control or send MIDI..."
+                            "LISTENING for {target_component}.{target_slot} — actuate control or send MIDI..."
                         ))
                         .color(ACCENT_AMBER)
                         .strong(),
                     );
                     ui.horizontal(|ui| {
-                        if ui.small_button("Simulate GPIO Pin GP14").clicked()
-                            && let Some(mcu) = app.project.topology.nodes.first().map(|n| n.id.clone())
-                        {
-                            app.learn_session.feed_event(HardwareLearnEvent::GpioPinActivity {
-                                node_id: mcu,
-                                pin_name: "GP14".to_owned(),
-                            });
+                        if ui.small_button("Simulate RP2040 GP10 Event").clicked() {
+                            app.learn_session
+                                .feed_event(HardwareLearnEvent::McuGpioActivity {
+                                    mcu_ref: "U1".to_owned(),
+                                    gpio_name: "GP10".to_owned(),
+                                });
                         }
                         if ui.small_button("Cancel").clicked() {
                             app.learn_session.cancel();
@@ -417,10 +408,12 @@ pub fn show_integrations_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     event,
                 } => {
                     ui.label(
-                        RichText::new(format!("CAPTURED for {target_component}.{target_slot}: {event:?}"))
-                            .monospace()
-                            .size(10.0)
-                            .color(ACCENT_EMERALD),
+                        RichText::new(format!(
+                            "CAPTURED for {target_component}.{target_slot}: {event:?}"
+                        ))
+                        .monospace()
+                        .size(10.0)
+                        .color(ACCENT_EMERALD),
                     );
                     if ui.small_button("Reset Learn Session").clicked() {
                         app.learn_session.cancel();

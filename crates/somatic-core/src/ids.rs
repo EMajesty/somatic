@@ -44,12 +44,10 @@ macro_rules! define_id {
 }
 
 define_id!(ComponentId, "cmp");
+define_id!(CompositeId, "comp");
+define_id!(AssemblyId, "pcb");
 define_id!(DefinitionId, "def");
 define_id!(GroupId, "grp");
 define_id!(LayerId, "lyr");
 define_id!(ModifierId, "mod");
-define_id!(HardwareNodeId, "hw");
-define_id!(BusId, "bus");
-define_id!(MatrixId, "mtx");
-define_id!(ChainId, "chn");
 define_id!(EffectId, "fx");

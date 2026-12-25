@@ -27,16 +27,14 @@ pub struct GeneratedArtifact {
 
 /// Extension point for future firmware generation backends.
 ///
-/// Somatic deliberately stays uncommitted to a single firmware framework;
-/// any code generator (Rust/Embassy, C++/Pico SDK, Arduino/Teensy, QMK/ZMK, etc.)
-/// implements this trait against the stable `ControllerIr`.
+/// Somatic remains uncommitted to any single firmware framework; future backends consume
+/// `ControllerIr` derived from KiCad schematics + Somatic behaviour.
 pub trait FirmwareBackend: Send + Sync {
     fn info(&self) -> FirmwareBackendInfo;
     fn generate(&self, ir: &ControllerIr) -> Result<Vec<GeneratedArtifact>, FirmwareError>;
 }
 
-/// Reference framework-agnostic backend that exports the compiled Controller IR JSON
-/// and a pinout/bill-of-signals summary for downstream generators or custom firmware.
+/// Framework-agnostic reference backend exporting `controller_ir.json` and a derived hardware summary.
 pub struct NeutralIrExportBackend;
 
 impl FirmwareBackend for NeutralIrExportBackend {
@@ -44,8 +42,9 @@ impl FirmwareBackend for NeutralIrExportBackend {
         FirmwareBackendInfo {
             id: "somatic.ir_export".to_owned(),
             name: "Neutral Controller IR (JSON)".to_owned(),
-            description: "Exports framework-agnostic Controller IR JSON and hardware pinout table."
-                .to_owned(),
+            description:
+                "Exports framework-agnostic Controller IR JSON and derived KiCad hardware summary."
+                    .to_owned(),
             framework_agnostic: true,
             supported_mcus: vec!["Any".to_owned()],
         }
@@ -53,21 +52,28 @@ impl FirmwareBackend for NeutralIrExportBackend {
 
     fn generate(&self, ir: &ControllerIr) -> Result<Vec<GeneratedArtifact>, FirmwareError> {
         let json = ir.to_json_pretty()?;
+        let hw = &ir.derived_hardware;
         let mut summary = String::new();
-        summary.push_str(&format!(
-            "# Somatic Controller IR Summary: {}\n",
-            ir.project_name
-        ));
+        summary.push_str(&format!("# Somatic Controller IR: {}\n", ir.project_name));
         summary.push_str(&format!(
             "Enclosure: {:.1} x {:.1} mm\n",
             ir.enclosure_mm[0], ir.enclosure_mm[1]
         ));
-        summary.push_str(&format!("Hardware Nodes: {}\n", ir.hardware_nodes.len()));
-        summary.push_str(&format!("Pin Assignments: {}\n", ir.pin_assignments.len()));
-        summary.push_str(&format!("Buses: {}\n", ir.buses.len()));
-        summary.push_str(&format!("Matrices: {}\n", ir.matrices.len()));
-        summary.push_str(&format!("Daisy Chains: {}\n", ir.daisy_chains.len()));
-        summary.push_str(&format!("Spatial LED Pixels: {}\n", ir.led_map.len()));
+        summary.push_str(&format!("MCUs: {}\n", hw.mcus.len()));
+        summary.push_str(&format!("Digital Inputs: {}\n", hw.direct_inputs.len()));
+        summary.push_str(&format!("Analog Inputs: {}\n", hw.analog_inputs.len()));
+        summary.push_str(&format!("Rotary Encoders: {}\n", hw.encoders.len()));
+        summary.push_str(&format!(
+            "Shift Register Chains: {}\n",
+            hw.shift_chains.len()
+        ));
+        summary.push_str(&format!(
+            "Addressable LED Chains: {} ({} pixels)\n",
+            hw.led_chains.len(),
+            ir.led_map.len()
+        ));
+        summary.push_str(&format!("I2C/SPI Buses: {}\n", hw.buses.len()));
+        summary.push_str(&format!("Composites: {}\n", ir.composites.len()));
         summary.push_str(&format!("MIDI Bindings: {}\n", ir.behaviour.bindings.len()));
 
         Ok(vec![

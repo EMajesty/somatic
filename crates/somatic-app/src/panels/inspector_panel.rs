@@ -3,11 +3,11 @@ use crate::theme::{
     ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_VIOLET, BG_SURFACE, BORDER_HAIRLINE,
     TEXT_MUTED,
 };
-use egui::{Color32, CornerRadius, Frame, RichText, Stroke, Ui};
+use egui::{CornerRadius, Frame, RichText, Stroke, Ui};
 use somatic_core::{
     CcMode, ComponentBinding, ComponentId, FeedbackRule, FeedbackSource, FeedbackTargetMode,
     LayerDefinition, LayerId, LayerSwitchMode, MidiAction, ModifierDefinition, ModifierId,
-    ParamType, ParamValue, TriggerMode,
+    ParamType, ParamValue, PlacementSource, TriggerMode,
 };
 
 pub fn show_inspector_panel(app: &mut SomaticApp, ui: &mut Ui) {
@@ -78,17 +78,6 @@ fn show_project_and_enclosure_inspector(app: &mut SomaticApp, ui: &mut Ui) {
                 .changed();
             ui.end_row();
 
-            ui.label("Corner R");
-            changed |= ui
-                .add(
-                    egui::DragValue::new(&mut app.project.layout.enclosure.corner_radius_mm)
-                        .range(0.0..=30.0)
-                        .speed(0.5)
-                        .suffix(" mm"),
-                )
-                .changed();
-            ui.end_row();
-
             ui.label("Grid Pitch");
             changed |= ui
                 .add(
@@ -126,11 +115,10 @@ fn show_project_and_enclosure_inspector(app: &mut SomaticApp, ui: &mut Ui) {
     let mut remove_layer_idx = None;
     for i in 0..layer_count {
         let lid = app.project.behaviour.layers[i].id.clone();
-        let is_active = app.active_layer == lid;
+        let is_active = app.engine.active_layer == lid;
         ui.horizontal(|ui| {
             if ui.selectable_label(is_active, "●").clicked() {
-                app.active_layer = lid.clone();
-                app.led_runtime.active_layer = lid;
+                app.engine.set_active_layer(lid);
             }
             let before_l = app.project.clone();
             if ui
@@ -149,7 +137,7 @@ fn show_project_and_enclosure_inspector(app: &mut SomaticApp, ui: &mut Ui) {
             p.behaviour.layers.remove(idx);
         });
         if let Some(first) = app.project.behaviour.layers.first() {
-            app.active_layer = first.id.clone();
+            app.engine.set_active_layer(first.id.clone());
         }
     }
 
@@ -188,60 +176,72 @@ fn show_multi_selection_inspector(app: &mut SomaticApp, ui: &mut Ui) {
     );
     ui.separator();
 
+    let elec_count = app
+        .selected_components
+        .iter()
+        .filter(|id| app.project.hardware.component(id).is_some())
+        .count();
+
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Duplicate").clicked() {
-            app.duplicate_selection();
-        }
         if ui.button("Rotate 90°").clicked() {
             app.rotate_selection(90.0);
         }
-        if ui.button("Group").clicked() {
+        if ui.button("Visual Group").clicked() {
             let ids = app.selected_components.clone();
             let idx = app.project.layout.groups.len() + 1;
             app.apply_mutation("Group components", |p| {
                 p.layout.group_components(&ids, format!("Group {idx}"));
             });
         }
-        if ui.button("Save as Composite").clicked() {
+        if ui
+            .add_enabled(elec_count >= 2, egui::Button::new("Link as Composite"))
+            .clicked()
+        {
             app.show_composite_modal = true;
-            app.focus_tab(DockTab::Library);
+            app.focus_tab(DockTab::Components);
         }
-        if ui.button("Delete").clicked() {
-            app.delete_selection();
+        if ui.button("Unplace").clicked() {
+            app.unplace_selection();
         }
     });
 
     ui.add_space(6.0);
     for id in app.selected_components.clone() {
-        if let Some(c) = app.project.layout.component(&id) {
-            ui.horizontal(|ui| {
-                if ui.small_button(&c.name).clicked() {
-                    app.selected_components = vec![id.clone()];
-                }
+        let label = app.project.layout.resolve_label(&id, &app.project.hardware);
+        ui.horizontal(|ui| {
+            if ui.small_button(&label).clicked() {
+                app.selected_components = vec![id.clone()];
+            }
+            if let Some(pl) = app.project.layout.placement(&id) {
                 ui.label(
                     RichText::new(format!(
                         "({:.1}, {:.1} mm)",
-                        c.position_mm.x, c.position_mm.y
+                        pl.position_mm.x, pl.position_mm.y
                     ))
                     .monospace()
                     .size(10.5)
                     .color(TEXT_MUTED),
                 );
-            });
-        }
+            }
+        });
     }
 }
 
 fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &ComponentId) {
-    let Some(comp_snapshot) = app.project.layout.component(cid).cloned() else {
-        return;
-    };
-    let Some(def) = app.registry.get(&comp_snapshot.definition_id).cloned() else {
-        ui.label(RichText::new("Unknown component definition").color(Color32::RED));
+    let Some(def) = app
+        .project
+        .layout
+        .resolve_definition(cid, &app.project.hardware, &app.registry)
+        .cloned()
+    else {
+        ui.label(RichText::new("Selected component no longer exists").color(ACCENT_AMBER));
         return;
     };
 
-    // Component Header
+    let imp_snap = app.project.hardware.component(cid).cloned();
+    let label = app.project.layout.resolve_label(cid, &app.project.hardware);
+
+    // Component Header & KiCad Provenance
     Frame::new()
         .fill(BG_SURFACE)
         .stroke(Stroke::new(1.0_f32, BORDER_HAIRLINE))
@@ -249,97 +249,248 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
         .inner_margin(6.0)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&def.name).strong().color(ACCENT_CYAN));
-                if def.is_composite() {
-                    ui.label(
-                        RichText::new("COMPOSITE")
-                            .monospace()
-                            .size(9.5)
-                            .color(ACCENT_VIOLET),
-                    );
-                }
+                ui.label(RichText::new(&label).strong().color(ACCENT_CYAN));
+                ui.label(
+                    RichText::new(if def.is_virtual() {
+                        "VIRTUAL"
+                    } else {
+                        &def.short_name
+                    })
+                    .monospace()
+                    .size(9.5)
+                    .color(if def.is_virtual() {
+                        ACCENT_VIOLET
+                    } else {
+                        ACCENT_EMERALD
+                    }),
+                );
             });
             ui.label(
-                RichText::new(format!("ID: {}  |  Def: {}", comp_snapshot.id, def.id))
+                RichText::new(format!("Stable ID: {cid}"))
                     .monospace()
-                    .size(10.0)
+                    .size(9.5)
                     .color(TEXT_MUTED),
             );
-            ui.horizontal_wrapped(|ui| {
-                for cap in &def.capabilities {
-                    ui.label(
-                        RichText::new(format!("{}: {}", cap.id, cap.kind.short_badge()))
-                            .monospace()
-                            .size(9.5)
-                            .color(ACCENT_EMERALD),
-                    );
-                }
-            });
+            if let Some(ref imp) = imp_snap {
+                ui.label(
+                    RichText::new(format!(
+                        "KiCad Ref: {} | Symbol: {} | Value: {}",
+                        imp.reference, imp.lib_id, imp.value
+                    ))
+                    .monospace()
+                    .size(9.5)
+                    .color(TEXT_MUTED),
+                );
+            }
         });
 
     ui.add_space(6.0);
 
-    // 1. Physical Transform
-    egui::CollapsingHeader::new(RichText::new("Physical Layout").strong())
+    // Classification override for KiCad components
+    if let Some(ref imp) = imp_snap {
+        egui::CollapsingHeader::new(RichText::new("KiCad Classification & Metadata").strong())
+            .default_open(imp.effective_definition_id().as_str() == "somatic.unclassified")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Definition:");
+                    let cur_def = imp.effective_definition_id().clone();
+                    let cur_name = app
+                        .registry
+                        .get(&cur_def)
+                        .map(|d| d.name.clone())
+                        .unwrap_or_else(|| cur_def.0.clone());
+                    let hw_defs: Vec<_> = app
+                        .registry
+                        .classifiable_hardware_definitions()
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                    egui::ComboBox::from_id_salt(("def_ovr", cid))
+                        .selected_text(cur_name)
+                        .show_ui(ui, |ui| {
+                            for d in hw_defs {
+                                if ui.selectable_label(cur_def == d.id, &d.name).clicked() {
+                                    let new_id = d.id.clone();
+                                    app.apply_mutation("Override KiCad classification", |p| {
+                                        if let Some(c) = p.hardware.component_mut(cid) {
+                                            c.definition_override = Some(new_id);
+                                        }
+                                    });
+                                }
+                            }
+                        });
+                });
+                if !imp.properties.is_empty() {
+                    for (k, v) in &imp.properties {
+                        if k.starts_with("Somatic_") || k == "I2C_Address" {
+                            ui.label(
+                                RichText::new(format!("  {k} = {v}"))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(ACCENT_VIOLET),
+                            );
+                        }
+                    }
+                }
+            });
+    }
+
+    // 1. Surface Placement (if placed)
+    if let Some(pl_snap) = app.project.layout.placement(cid).cloned() {
+        egui::CollapsingHeader::new(RichText::new("Surface Placement").strong())
+            .default_open(true)
+            .show(ui, |ui| {
+                let src_lbl = match &pl_snap.source {
+                    PlacementSource::PcbImported { assembly_id, .. } => {
+                        format!("KiCad PCB ({assembly_id})")
+                    }
+                    PlacementSource::Manual => "Manual surface placement".to_owned(),
+                    PlacementSource::Virtual => "Virtual-only control".to_owned(),
+                };
+                ui.label(
+                    RichText::new(src_lbl)
+                        .monospace()
+                        .size(9.5)
+                        .color(TEXT_MUTED),
+                );
+
+                let before = app.project.clone();
+                let mut changed = false;
+                if let Some(comp) = app.project.hardware.component_mut(cid) {
+                    ui.horizontal(|ui| {
+                        ui.label("Label");
+                        changed |= ui.text_edit_singleline(&mut comp.display_name).changed();
+                    });
+                } else if let Some(vc) = app.project.layout.virtual_control_mut(cid) {
+                    ui.horizontal(|ui| {
+                        ui.label("Name");
+                        changed |= ui.text_edit_singleline(&mut vc.name).changed();
+                    });
+                }
+
+                if let Some(pl) = app.project.layout.placement_mut(cid) {
+                    egui::Grid::new("pl_transform_grid")
+                        .num_columns(2)
+                        .spacing([8.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label("Position X");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut pl.position_mm.x)
+                                        .speed(0.5)
+                                        .suffix(" mm"),
+                                )
+                                .changed()
+                            {
+                                if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                                    pl.source = PlacementSource::Manual;
+                                }
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Position Y");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut pl.position_mm.y)
+                                        .speed(0.5)
+                                        .suffix(" mm"),
+                                )
+                                .changed()
+                            {
+                                if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                                    pl.source = PlacementSource::Manual;
+                                }
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Rotation");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut pl.rotation_deg)
+                                        .speed(1.0)
+                                        .range(0.0..=359.0)
+                                        .suffix("°"),
+                                )
+                                .changed()
+                            {
+                                if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                                    pl.source = PlacementSource::Manual;
+                                }
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Locked");
+                            changed |= ui.checkbox(&mut pl.locked, "Lock placement").changed();
+                            ui.end_row();
+                        });
+                }
+                if changed {
+                    app.record_edit("Edit surface placement", before);
+                }
+            });
+    }
+
+    // 2. Read-Only Derived Electrical Wiring (from KiCad!)
+    if imp_snap.is_some() {
+        egui::CollapsingHeader::new(
+            RichText::new("Derived KiCad Connectivity (Read-Only)").strong(),
+        )
         .default_open(true)
         .show(ui, |ui| {
-            let before = app.project.clone();
-            let mut changed = false;
-            if let Some(comp) = app.project.layout.component_mut(cid) {
-                egui::Grid::new("comp_transform_grid")
-                    .num_columns(2)
-                    .spacing([8.0, 4.0])
-                    .show(ui, |ui| {
-                        ui.label("Name");
-                        changed |= ui.text_edit_singleline(&mut comp.name).changed();
-                        ui.end_row();
-
-                        ui.label("Position X");
-                        changed |= ui
-                            .add(
-                                egui::DragValue::new(&mut comp.position_mm.x)
-                                    .speed(0.5)
-                                    .suffix(" mm"),
-                            )
-                            .changed();
-                        ui.end_row();
-
-                        ui.label("Position Y");
-                        changed |= ui
-                            .add(
-                                egui::DragValue::new(&mut comp.position_mm.y)
-                                    .speed(0.5)
-                                    .suffix(" mm"),
-                            )
-                            .changed();
-                        ui.end_row();
-
-                        ui.label("Rotation");
-                        changed |= ui
-                            .add(
-                                egui::DragValue::new(&mut comp.rotation_deg)
-                                    .speed(1.0)
-                                    .range(0.0..=359.0)
-                                    .suffix("°"),
-                            )
-                            .changed();
-                        ui.end_row();
-
-                        ui.label("Locked");
-                        changed |= ui.checkbox(&mut comp.locked, "Lock transform").changed();
-                        ui.end_row();
-
-                        ui.label("Notes");
-                        changed |= ui.text_edit_singleline(&mut comp.notes).changed();
-                        ui.end_row();
-                    });
+            let wiring_lines = app.derived.describe_component_wiring(cid);
+            if wiring_lines.is_empty() {
+                ui.label(
+                    RichText::new(
+                        "No derived control circuit yet (check Derived Hardware / Diagnostics).",
+                    )
+                    .size(10.5)
+                    .color(ACCENT_AMBER),
+                );
+            } else {
+                for line in wiring_lines {
+                    ui.label(
+                        RichText::new(line)
+                            .monospace()
+                            .size(10.0)
+                            .color(ACCENT_EMERALD),
+                    );
+                }
             }
-            if changed {
-                app.record_edit("Edit component transform", before);
+
+            if let Some(composite) = app.project.layout.composite_for_member(cid) {
+                ui.label(
+                    RichText::new(format!(
+                        "Composite: {} ({})",
+                        composite.name,
+                        composite.kind.label()
+                    ))
+                    .monospace()
+                    .size(10.0)
+                    .color(ACCENT_VIOLET),
+                );
             }
+
+            ui.horizontal(|ui| {
+                if ui.small_button("View Derived Hardware").clicked() {
+                    app.focus_tab(DockTab::Hardware);
+                }
+                if ui.small_button("Hardware Learn").clicked() {
+                    let slot = def
+                        .capabilities
+                        .first()
+                        .map(|c| c.id.clone())
+                        .unwrap_or_else(|| "main".to_owned());
+                    app.learn_session.start_listening(cid.clone(), slot);
+                    app.focus_tab(DockTab::Integrations);
+                }
+            });
         });
+    }
 
-    // 2. Definition-Driven Component Parameters (NO hardcoded per-part UI!)
+    // 3. Component Parameters (schema-driven)
     if !def.params.is_empty() {
         egui::CollapsingHeader::new(RichText::new("Component Parameters").strong())
             .default_open(true)
@@ -356,8 +507,7 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
                                 .cloned()
                                 .unwrap_or_else(|| schema.default.clone());
 
-                            let label_resp = ui.label(&schema.label);
-                            label_resp.on_hover_text(&schema.description);
+                            ui.label(&schema.label).on_hover_text(&schema.description);
 
                             let mut updated: Option<ParamValue> = None;
                             match (&schema.param_type, current) {
@@ -425,89 +575,20 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
             });
     }
 
-    // 3. Hardware Topology Binding Summary
-    egui::CollapsingHeader::new(RichText::new("Hardware Wiring").strong())
-        .default_open(true)
-        .show(ui, |ui| {
-            let direct = app.project.topology.assignments_for_component(cid);
-            let matrix_cells = app.project.topology.matrix_cells_for_component(cid);
-            let chains = app.project.topology.chain_entries_for_component(cid);
-
-            if direct.is_empty() && matrix_cells.is_empty() && chains.is_empty() {
-                ui.label(
-                    RichText::new("Not yet bound to pins, matrices, or daisy chains.")
-                        .size(11.0)
-                        .color(ACCENT_AMBER),
-                );
-            } else {
-                for pa in direct {
-                    let node_name = app
-                        .project
-                        .topology
-                        .node(&pa.target_node)
-                        .map(|n| n.name.as_str())
-                        .unwrap_or(pa.target_node.as_str());
-                    ui.label(
-                        RichText::new(format!(
-                            "PIN  .{}  →  {}.{}",
-                            pa.terminal, node_name, pa.target_pin
-                        ))
-                        .monospace()
-                        .size(10.5),
-                    );
-                }
-                for (m, cell) in matrix_cells {
-                    ui.label(
-                        RichText::new(format!(
-                            "MTX  .{}  →  {} [R{}, C{}]",
-                            cell.terminal, m.name, cell.row, cell.col
-                        ))
-                        .monospace()
-                        .size(10.5),
-                    );
-                }
-                for (ch, entry) in chains {
-                    ui.label(
-                        RichText::new(format!(
-                            "CHN  .{}  →  {} [#{}]",
-                            entry.slot_or_terminal, ch.name, entry.index
-                        ))
-                        .monospace()
-                        .size(10.5),
-                    );
-                }
-            }
-
-            ui.horizontal(|ui| {
-                if ui.small_button("Open Topology").clicked() {
-                    app.focus_tab(DockTab::Topology);
-                }
-                if ui.small_button("Hardware Learn").clicked() {
-                    let slot = def
-                        .capabilities
-                        .first()
-                        .map(|c| c.id.clone())
-                        .unwrap_or_else(|| "main".to_owned());
-                    app.learn_session.start_listening(cid.clone(), slot);
-                    app.focus_tab(DockTab::Integrations);
-                }
-            });
-        });
-
-    // 4. MIDI Behaviour & Bidirectional Feedback (driven by capability slots!)
+    // 4. MIDI Behaviour & Bidirectional Feedback (driven by capabilities)
     if def.has_midi_capabilities() {
         egui::CollapsingHeader::new(RichText::new("MIDI Behaviour & Feedback").strong())
             .default_open(true)
             .show(ui, |ui| {
-                // Active Layer & Modifier selector bar
                 ui.horizontal(|ui| {
                     ui.label("Layer:");
+                    let active_layer = app.active_layer_id();
                     let active_name = app
                         .project
                         .behaviour
                         .layers
                         .iter()
-                        .find(|l| l.id == app.active_layer)
+                        .find(|l| l.id == active_layer)
                         .map(|l| l.name.clone())
                         .unwrap_or_else(|| "Main".to_owned());
                     egui::ComboBox::from_id_salt("insp_layer_cb")
@@ -516,18 +597,17 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
                         .show_ui(ui, |ui| {
                             for layer in &app.project.behaviour.layers {
                                 if ui
-                                    .selectable_label(app.active_layer == layer.id, &layer.name)
+                                    .selectable_label(active_layer == layer.id, &layer.name)
                                     .clicked()
                                 {
-                                    app.active_layer = layer.id.clone();
-                                    app.led_runtime.active_layer = layer.id.clone();
+                                    app.engine.set_active_layer(layer.id.clone());
                                 }
                             }
                         });
 
                     ui.label("Mod:");
-                    let mod_name = app
-                        .active_modifier
+                    let cur_mod = app.engine.active_modifier().cloned();
+                    let mod_name = cur_mod
                         .as_ref()
                         .and_then(|mid| {
                             app.project
@@ -542,33 +622,26 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
                         .selected_text(mod_name)
                         .width(70.0)
                         .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_label(app.active_modifier.is_none(), "None")
-                                .clicked()
-                            {
-                                app.active_modifier = None;
+                            if ui.selectable_label(cur_mod.is_none(), "None").clicked() {
+                                app.engine.active_modifiers.clear();
                             }
                             for m in &app.project.behaviour.modifiers {
                                 if ui
-                                    .selectable_label(
-                                        app.active_modifier.as_ref() == Some(&m.id),
-                                        &m.name,
-                                    )
+                                    .selectable_label(cur_mod.as_ref() == Some(&m.id), &m.name)
                                     .clicked()
                                 {
-                                    app.active_modifier = Some(m.id.clone());
+                                    app.engine.active_modifiers.clear();
+                                    app.engine.active_modifiers.insert(m.id.clone());
                                 }
                             }
                         });
                 });
 
                 ui.add_space(4.0);
-
                 for slot in &def.capabilities {
-                    if !slot.kind.supports_midi_action() {
-                        continue;
+                    if slot.kind.supports_midi_action() {
+                        show_capability_midi_editor(app, ui, cid, &slot.id, &slot.label);
                     }
-                    show_capability_midi_editor(app, ui, cid, &slot.id, &slot.label);
                 }
             });
     }
@@ -581,8 +654,8 @@ fn show_capability_midi_editor(
     slot_id: &str,
     slot_label: &str,
 ) {
-    let layer_id = app.active_layer.clone();
-    let modifier_id = app.active_modifier.clone();
+    let layer_id = app.active_layer_id();
+    let modifier_id = app.engine.active_modifier().cloned();
 
     let exact = app
         .project
@@ -608,8 +681,8 @@ fn show_capability_midi_editor(
             feedback: None,
         })
     });
-    binding.layer_id = layer_id.clone();
-    binding.modifier_id = modifier_id.clone();
+    binding.layer_id = layer_id;
+    binding.modifier_id = modifier_id;
 
     Frame::new()
         .fill(BG_SURFACE)
@@ -625,8 +698,6 @@ fn show_capability_midi_editor(
             });
 
             let mut edited = false;
-
-            // Action kind selector
             let cur_kind = action_kind_label(&binding.action);
             egui::ComboBox::from_id_salt(("midi_kind", cid, slot_id))
                 .selected_text(cur_kind)
@@ -710,7 +781,6 @@ fn show_capability_midi_editor(
                     }
                 });
 
-            // Action parameters
             match &mut binding.action {
                 MidiAction::Note {
                     channel,
@@ -851,7 +921,6 @@ fn show_capability_midi_editor(
                 MidiAction::None => {}
             }
 
-            // Bidirectional Feedback Rule section
             ui.add_space(4.0);
             let mut has_fb = binding.feedback.is_some();
             if ui.checkbox(&mut has_fb, "Bidirectional Feedback").changed() {

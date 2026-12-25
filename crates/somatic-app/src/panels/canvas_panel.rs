@@ -5,17 +5,15 @@ use crate::theme::{
 };
 use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use somatic_core::{
-    AlignMode, CapabilityKind, CcMode, ComponentDefinition, ComponentId, ComponentInstance,
-    DistributeAxis, FootprintPrimitive, MidiAction, MountingPlane, OutlineShape, RectMm,
-    SpatialLedEngine, TriggerMode, Vec2Mm,
+    AlignMode, CapabilityKind, ComponentDefinition, ComponentId, DistributeAxis,
+    FootprintPrimitive, HardwareEvent, MountingPlane, OutlineShape, PlacementSource, RectMm,
+    SpatialLedEngine, SurfacePlacement, Vec2Mm,
 };
-use somatic_midi::MidiMessage;
 use std::collections::BTreeMap;
 
 const RULER_THICKNESS: f32 = 22.0;
 
 pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
-    // Top compact engineering toolbar for the canvas
     show_canvas_toolbar(app, ui);
     ui.separator();
 
@@ -50,7 +48,6 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         )
     };
 
-    // Track pointer in world mm
     let pointer_pos = ui.ctx().pointer_latest_pos();
     if let Some(pos) = pointer_pos
         && canvas_rect.contains(pos)
@@ -64,40 +61,65 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         app.viewport.cursor_mm = None;
     }
 
-    // Handle zoom via scroll wheel centered on cursor
+    // Zoom via scroll wheel (or turn hovered encoder in Simulate mode when Alt/no-modifier over encoder)
     if response.hovered() {
         let scroll_delta = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll_delta.abs() > 0.1 {
-            let factor = (1.0 + scroll_delta * 0.0025).clamp(0.75, 1.35);
-            let old_zoom = app.viewport.zoom_px_per_mm;
-            let new_zoom = (old_zoom * factor).clamp(0.6, 24.0);
-            if let Some(pos) = pointer_pos {
-                let before = to_world(pos, app.viewport.pan_mm, old_zoom);
-                app.viewport.zoom_px_per_mm = new_zoom;
-                let after = to_world(pos, app.viewport.pan_mm, new_zoom);
-                app.viewport.pan_mm.x += before.x - after.x;
-                app.viewport.pan_mm.y += before.y - after.y;
-            } else {
-                app.viewport.zoom_px_per_mm = new_zoom;
+            let mut handled_encoder_wheel = false;
+            if app.workspace_mode == WorkspaceMode::Simulate
+                && let Some(cursor_mm) = app.viewport.cursor_mm
+                && let Some(hit_id) = hit_test_placement(app, cursor_mm)
+                && let Some(def) = app.project.layout.resolve_definition(
+                    &hit_id,
+                    &app.project.hardware,
+                    &app.registry,
+                )
+                && let Some(slot) = def
+                    .capabilities
+                    .iter()
+                    .find(|c| matches!(c.kind, CapabilityKind::RotaryEncoder { .. }))
+            {
+                let steps = if scroll_delta > 0.0 { 1 } else { -1 };
+                app.dispatch_engine_event(HardwareEvent::EncoderDelta {
+                    component_id: hit_id,
+                    slot_id: slot.id.clone(),
+                    steps,
+                });
+                handled_encoder_wheel = true;
+            }
+
+            if !handled_encoder_wheel {
+                let factor = (1.0 + scroll_delta * 0.0025).clamp(0.75, 1.35);
+                let old_zoom = app.viewport.zoom_px_per_mm;
+                let new_zoom = (old_zoom * factor).clamp(0.6, 24.0);
+                if let Some(pos) = pointer_pos {
+                    let before = to_world(pos, app.viewport.pan_mm, old_zoom);
+                    app.viewport.zoom_px_per_mm = new_zoom;
+                    let after = to_world(pos, app.viewport.pan_mm, new_zoom);
+                    app.viewport.pan_mm.x += before.x - after.x;
+                    app.viewport.pan_mm.y += before.y - after.y;
+                } else {
+                    app.viewport.zoom_px_per_mm = new_zoom;
+                }
             }
         }
     }
 
-    // Handle library drag-and-drop placement onto canvas
-    if let Some(def_id) = app.dragging_library_def.clone() {
+    // Drop unplaced KiCad component onto canvas
+    if let Some(comp_id) = app.dragging_unplaced_id.clone() {
         if let Some(pos) = pointer_pos
             && canvas_rect.contains(pos)
             && ui.input(|i| i.pointer.any_released())
         {
             let world = to_world(pos, app.viewport.pan_mm, app.viewport.zoom_px_per_mm);
-            app.place_component_at(def_id, world);
-            app.dragging_library_def = None;
+            app.place_imported_at(comp_id, world);
+            app.dragging_unplaced_id = None;
         } else if ui.input(|i| i.pointer.any_released()) {
-            app.dragging_library_def = None;
+            app.dragging_unplaced_id = None;
         }
     }
 
-    // Handle mouse interaction on canvas
+    // Pointer interaction
     handle_canvas_interaction(app, ui, &response, canvas_rect);
 
     // Draw clipped canvas contents
@@ -105,39 +127,53 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
     draw_grid(&canvas_painter, canvas_rect, app);
     draw_enclosure(&canvas_painter, canvas_rect, app);
 
+    if app.viewport.show_pcb_assemblies {
+        draw_pcb_assemblies(&canvas_painter, canvas_rect, app);
+    }
+
     if app.viewport.show_groups {
         draw_group_overlays(&canvas_painter, canvas_rect, app);
     }
 
-    // Evaluate real-time spatial LEDs
+    if app.viewport.show_composites {
+        draw_composite_links(&canvas_painter, canvas_rect, app);
+    }
+
     let evaluated_leds = if app.viewport.show_led_preview {
-        SpatialLedEngine::evaluate(&app.project, &app.registry, &app.led_runtime)
+        SpatialLedEngine::evaluate(&app.project, &app.registry, &app.led_runtime, &app.engine)
     } else {
         Vec::new()
     };
 
-    // Draw internal PCB layer first (dimmed), then Front Panel components
-    let components_snapshot = app.project.layout.components.clone();
-    if app.viewport.show_pcb_layer {
-        for comp in &components_snapshot {
-            if let Some(def) = app.registry.get(&comp.definition_id)
-                && def.mounting == MountingPlane::InternalPcb
+    // Draw Internal PCB ICs first, then Front Panel & Virtual controls
+    let placements_snap = app.project.layout.placements.clone();
+    if app.viewport.show_pcb_ics {
+        for pl in &placements_snap {
+            if let Some(def) = app.project.layout.resolve_definition(
+                &pl.component_id,
+                &app.project.hardware,
+                &app.registry,
+            ) && def.mounting == MountingPlane::InternalPcb
             {
-                draw_component(&canvas_painter, canvas_rect, app, comp, def, true);
+                draw_placement(&canvas_painter, canvas_rect, app, pl, def, true);
             }
         }
     }
 
-    for comp in &components_snapshot {
-        let Some(def) = app.registry.get(&comp.definition_id) else {
+    for pl in &placements_snap {
+        let Some(def) = app.project.layout.resolve_definition(
+            &pl.component_id,
+            &app.project.hardware,
+            &app.registry,
+        ) else {
             continue;
         };
-        if def.mounting == MountingPlane::FrontPanel {
-            draw_component(&canvas_painter, canvas_rect, app, comp, def, false);
+        if def.mounting != MountingPlane::InternalPcb {
+            draw_placement(&canvas_painter, canvas_rect, app, pl, def, false);
         }
     }
 
-    // Draw Spatial LED real-time glow overlay at physical mm coordinates
+    // Real-time Spatial LED glow overlay at exact physical mm coordinates
     if app.viewport.show_led_preview {
         for led in &evaluated_leds {
             if led.intensity < 0.015 {
@@ -148,35 +184,32 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 app.viewport.pan_mm,
                 app.viewport.zoom_px_per_mm,
             );
-            let r_px = (led.radius_mm * app.viewport.zoom_px_per_mm).max(2.5);
+            let r_px = (led.radius_mm * app.viewport.zoom_px_per_mm).max(3.0);
             let [r, g, b] = led.color;
-            // Outer bloom halo
             canvas_painter.circle_filled(
                 center,
-                r_px * 1.9,
-                Color32::from_rgba_unmultiplied(r, g, b, (led.intensity * 45.0) as u8),
+                r_px * 2.4,
+                Color32::from_rgba_unmultiplied(r, g, b, (led.intensity * 48.0) as u8),
             );
-            // Mid glow
             canvas_painter.circle_filled(
                 center,
-                r_px * 1.15,
-                Color32::from_rgba_unmultiplied(r, g, b, (led.intensity * 135.0) as u8),
+                r_px * 1.35,
+                Color32::from_rgba_unmultiplied(r, g, b, (led.intensity * 145.0) as u8),
             );
-            // Hot core
             canvas_painter.circle_filled(
                 center,
-                r_px * 0.55,
+                r_px * 0.65,
                 Color32::from_rgba_unmultiplied(
-                    r.saturating_add(45),
-                    g.saturating_add(45),
-                    b.saturating_add(45),
-                    (led.intensity * 235.0) as u8,
+                    r.saturating_add(50),
+                    g.saturating_add(50),
+                    b.saturating_add(50),
+                    (led.intensity * 240.0) as u8,
                 ),
             );
         }
     }
 
-    // Draw smart alignment guides during drag
+    // Smart alignment snap guides
     for guide in &app.viewport.active_guides {
         match *guide {
             SnapGuide::Vertical(x_mm) => {
@@ -210,7 +243,7 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         }
     }
 
-    // Draw marquee selection box
+    // Marquee selection box
     if let CanvasDragState::Marquee {
         start_mm,
         current_mm,
@@ -228,9 +261,8 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         );
     }
 
-    // Draw ghost preview while dragging from Component Library
-    if let Some(ref def_id) = app.dragging_library_def
-        && let Some(def) = app.registry.get(def_id)
+    // Ghost preview when dragging an unplaced KiCad component
+    if let Some(ref cid) = app.dragging_unplaced_id
         && let Some(cursor_mm) = app.viewport.cursor_mm
     {
         let snapped = if app.project.layout.snap_to_grid {
@@ -238,40 +270,46 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
         } else {
             cursor_mm
         };
+        let (w_mm, h_mm) = app
+            .project
+            .layout
+            .resolve_definition(cid, &app.project.hardware, &app.registry)
+            .map(|d| (d.footprint.width_mm, d.footprint.height_mm))
+            .unwrap_or((12.0, 12.0));
+        let label = app.project.layout.resolve_label(cid, &app.project.hardware);
         let center = to_screen(snapped, app.viewport.pan_mm, app.viewport.zoom_px_per_mm);
-        let w = def.footprint.width_mm * app.viewport.zoom_px_per_mm;
-        let h = def.footprint.height_mm * app.viewport.zoom_px_per_mm;
-        let r = Rect::from_center_size(center, Vec2::new(w, h));
-        canvas_painter.rect_filled(r, 3.0, Color32::from_rgba_unmultiplied(56, 189, 248, 45));
+        let r = Rect::from_center_size(
+            center,
+            Vec2::new(
+                w_mm * app.viewport.zoom_px_per_mm,
+                h_mm * app.viewport.zoom_px_per_mm,
+            ),
+        );
+        canvas_painter.rect_filled(r, 3.0, Color32::from_rgba_unmultiplied(245, 158, 11, 45));
         canvas_painter.rect_stroke(
             r,
             3.0,
-            Stroke::new(1.5_f32, ACCENT_CYAN),
+            Stroke::new(1.5_f32, ACCENT_AMBER),
             egui::StrokeKind::Inside,
         );
         canvas_painter.text(
             center,
             Align2::CENTER_CENTER,
-            format!(
-                "+ {} ({:.1}, {:.1} mm)",
-                def.short_name, snapped.x, snapped.y
-            ),
+            format!("Place {label} ({:.1}, {:.1} mm)", snapped.x, snapped.y),
             FontId::monospace(10.5),
             Color32::WHITE,
         );
     }
 
-    // Draw top & left millimetre rulers over the margins
     draw_rulers(&painter, available, canvas_rect, app);
 }
 
 fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
-        // Mode switcher: Design vs Simulate
         let is_design = app.workspace_mode == WorkspaceMode::Design;
         if ui
             .selectable_label(is_design, "Design")
-            .on_hover_text("Edit physical placement, alignment & groups (Key: 1)")
+            .on_hover_text("Arrange surface placements, groups & composites (Key: 1)")
             .clicked()
         {
             app.workspace_mode = WorkspaceMode::Design;
@@ -279,7 +317,7 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
         if ui
             .selectable_label(!is_design, "Simulate")
             .on_hover_text(
-                "Click pads/buttons & drag faders/pots/encoders to test MIDI + LEDs (Key: 2)",
+                "Press/release buttons & pads, drag faders/pots, scroll/drag encoders via ControllerEngine (Key: 2)",
             )
             .clicked()
         {
@@ -288,7 +326,6 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
 
         ui.separator();
 
-        // View & snap toggles
         if ui
             .small_button("Fit")
             .on_hover_text("Zoom to fit enclosure (F)")
@@ -310,12 +347,13 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
                 }
             });
         ui.toggle_value(&mut app.viewport.show_led_preview, "LEDs");
-        ui.toggle_value(&mut app.viewport.show_pcb_layer, "PCB");
+        ui.toggle_value(&mut app.viewport.show_pcb_assemblies, "PCBs");
+        ui.toggle_value(&mut app.viewport.show_pcb_ics, "ICs");
+        ui.toggle_value(&mut app.viewport.show_composites, "Composites");
         ui.toggle_value(&mut app.viewport.show_labels, "Labels");
 
         ui.separator();
 
-        // Selection actions (Align, Distribute, Group, Rotate, Duplicate)
         let n_sel = app.selected_components.len();
         if ui
             .add_enabled(n_sel >= 1, egui::Button::new("Rot 90°").small())
@@ -325,15 +363,15 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
             app.rotate_selection(90.0);
         }
         if ui
-            .add_enabled(n_sel >= 1, egui::Button::new("Dup").small())
-            .on_hover_text("Duplicate selection (Ctrl+D)")
+            .add_enabled(n_sel >= 1, egui::Button::new("Unplace").small())
+            .on_hover_text("Return imported parts to Unplaced list (or delete virtual controls)")
             .clicked()
         {
-            app.duplicate_selection();
+            app.unplace_selection();
         }
         if ui
             .add_enabled(n_sel >= 2, egui::Button::new("Group").small())
-            .on_hover_text("Group selected components (Ctrl+G)")
+            .on_hover_text("Visual group selection (Ctrl+G)")
             .clicked()
         {
             let ids = app.selected_components.clone();
@@ -370,7 +408,7 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
                     .clicked()
                 {
                     app.apply_mutation(format!("Align {mode:?}"), |p| {
-                        p.layout.align_components(&ids, mode, &reg);
+                        p.layout.align_components(&ids, mode, &p.hardware, &reg);
                     });
                 }
             }
@@ -378,13 +416,13 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
                 if ui.small_button("Dist H").clicked() {
                     app.apply_mutation("Distribute horizontal", |p| {
                         p.layout
-                            .distribute_components(&ids, DistributeAxis::Horizontal, &reg);
+                            .distribute_components(&ids, DistributeAxis::Horizontal);
                     });
                 }
                 if ui.small_button("Dist V").clicked() {
                     app.apply_mutation("Distribute vertical", |p| {
                         p.layout
-                            .distribute_components(&ids, DistributeAxis::Vertical, &reg);
+                            .distribute_components(&ids, DistributeAxis::Vertical);
                     });
                 }
             }
@@ -423,7 +461,6 @@ fn handle_canvas_interaction(
     let space_held = ui.input(|i| i.key_down(egui::Key::Space));
     let shift_held = ui.input(|i| i.modifiers.shift);
 
-    // Middle or Right mouse drag pans in both Design & Simulate modes
     if response.drag_started_by(egui::PointerButton::Middle)
         || response.drag_started_by(egui::PointerButton::Secondary)
         || (space_held && response.drag_started_by(egui::PointerButton::Primary))
@@ -443,9 +480,8 @@ fn handle_canvas_interaction(
         return;
     }
 
-    // SIMULATE MODE: click & drag interactive controls to emit live MIDI & reactive LEDs!
     if app.workspace_mode == WorkspaceMode::Simulate {
-        handle_simulate_interaction(app, response, to_world);
+        handle_simulate_interaction(app, ui, response, canvas_rect, to_world);
         return;
     }
 
@@ -455,7 +491,7 @@ fn handle_canvas_interaction(
         && canvas_rect.contains(pos)
     {
         let world = to_world(pos);
-        if let Some(hit_id) = hit_test_component(app, world) {
+        if let Some(hit_id) = hit_test_placement(app, world) {
             if shift_held {
                 if let Some(idx) = app.selected_components.iter().position(|id| id == &hit_id) {
                     app.selected_components.remove(idx);
@@ -463,22 +499,21 @@ fn handle_canvas_interaction(
                     app.selected_components.push(hit_id);
                 }
             } else {
-                // If clicking a grouped component (without Alt), select its whole group!
                 let alt_held = ui.input(|i| i.modifiers.alt);
                 if !alt_held
                     && let Some(gid) = app
                         .project
                         .layout
-                        .component(&hit_id)
-                        .and_then(|c| c.group_id.clone())
+                        .placement(&hit_id)
+                        .and_then(|p| p.group_id.clone())
                 {
                     app.selected_components = app
                         .project
                         .layout
-                        .components
+                        .placements
                         .iter()
-                        .filter(|c| c.group_id.as_ref() == Some(&gid))
-                        .map(|c| c.id.clone())
+                        .filter(|p| p.group_id.as_ref() == Some(&gid))
+                        .map(|p| p.component_id.clone())
                         .collect();
                 } else {
                     app.selected_components = vec![hit_id];
@@ -489,44 +524,27 @@ fn handle_canvas_interaction(
         }
     }
 
-    // Primary drag start: move components or start marquee box
+    // Drag start: move placements or start marquee box
     if response.drag_started_by(egui::PointerButton::Primary)
         && let Some(pos) = response.interact_pointer_pos()
         && canvas_rect.contains(pos)
     {
         let world = to_world(pos);
-        if let Some(hit_id) = hit_test_component(app, world) {
+        if let Some(hit_id) = hit_test_placement(app, world) {
             if !app.selected_components.contains(&hit_id) {
-                if let Some(gid) = app
-                    .project
-                    .layout
-                    .component(&hit_id)
-                    .and_then(|c| c.group_id.clone())
-                {
-                    app.selected_components = app
-                        .project
-                        .layout
-                        .components
-                        .iter()
-                        .filter(|c| c.group_id.as_ref() == Some(&gid))
-                        .map(|c| c.id.clone())
-                        .collect();
-                } else {
-                    app.selected_components = vec![hit_id];
-                }
+                app.selected_components = vec![hit_id];
             }
-
             let mut initial_positions = BTreeMap::new();
             for id in &app.selected_components {
-                if let Some(c) = app.project.layout.component(id)
-                    && !c.locked
+                if let Some(pl) = app.project.layout.placement(id)
+                    && !pl.locked
                 {
-                    initial_positions.insert(id.clone(), c.position_mm);
+                    initial_positions.insert(id.clone(), pl.position_mm);
                 }
             }
             if !initial_positions.is_empty() {
                 app.history.begin_transaction(
-                    format!("Move {} component(s)", initial_positions.len()),
+                    format!("Move {} placement(s)", initial_positions.len()),
                     app.project.clone(),
                 );
                 app.viewport.drag = CanvasDragState::MovingComponents {
@@ -542,7 +560,7 @@ fn handle_canvas_interaction(
         }
     }
 
-    // Active drag update
+    // Drag update
     if response.dragged_by(egui::PointerButton::Primary)
         && let Some(pos) = response.interact_pointer_pos()
     {
@@ -555,19 +573,18 @@ fn handle_canvas_interaction(
                 let mut delta = world - start_pointer_mm;
                 app.viewport.active_guides.clear();
 
-                // Smart alignment snap to unselected component centers
                 if app.project.layout.snap_to_guides
-                    && let Some((lead_id, lead_start)) = initial_positions.iter().next()
+                    && let Some((_, lead_start)) = initial_positions.iter().next()
                 {
                     let mut candidate = *lead_start + delta;
                     if app.project.layout.snap_to_grid {
                         candidate = candidate.snap_to_grid(app.project.layout.grid_pitch_mm);
                     }
                     let threshold = 2.0f32;
-                    let mut snap_x: Option<f32> = None;
-                    let mut snap_y: Option<f32> = None;
-                    for other in &app.project.layout.components {
-                        if initial_positions.contains_key(&other.id) {
+                    let mut snap_x = None;
+                    let mut snap_y = None;
+                    for other in &app.project.layout.placements {
+                        if initial_positions.contains_key(&other.component_id) {
                             continue;
                         }
                         if (other.position_mm.x - candidate.x).abs() < threshold {
@@ -585,16 +602,17 @@ fn handle_canvas_interaction(
                         candidate.y = sy;
                         app.viewport.active_guides.push(SnapGuide::Horizontal(sy));
                     }
-                    let _ = lead_id;
                     delta = candidate - *lead_start;
                 } else if app.project.layout.snap_to_grid {
-                    let pitch = app.project.layout.grid_pitch_mm;
-                    delta = delta.snap_to_grid(pitch);
+                    delta = delta.snap_to_grid(app.project.layout.grid_pitch_mm);
                 }
 
                 for (id, init_pos) in &initial_positions {
-                    if let Some(c) = app.project.layout.component_mut(id) {
-                        c.position_mm = *init_pos + delta;
+                    if let Some(pl) = app.project.layout.placement_mut(id) {
+                        pl.position_mm = *init_pos + delta;
+                        if matches!(pl.source, PlacementSource::PcbImported { .. }) {
+                            pl.source = PlacementSource::Manual;
+                        }
                     }
                 }
             }
@@ -608,7 +626,6 @@ fn handle_canvas_interaction(
         }
     }
 
-    // Drag finish
     if response.drag_stopped() {
         match app.viewport.drag.clone() {
             CanvasDragState::MovingComponents { .. } => {
@@ -625,15 +642,19 @@ fn handle_canvas_interaction(
                 let hits: Vec<ComponentId> = app
                     .project
                     .layout
-                    .components
+                    .placements
                     .iter()
-                    .filter(|c| {
+                    .filter(|p| {
                         app.project
                             .layout
-                            .component_bounds_mm(&c.id, &app.registry)
+                            .component_bounds_mm(
+                                &p.component_id,
+                                &app.project.hardware,
+                                &app.registry,
+                            )
                             .is_some_and(|b| b.intersects(&sel_rect))
                     })
-                    .map(|c| c.id.clone())
+                    .map(|p| p.component_id.clone())
                     .collect();
                 if shift_held {
                     for h in hits {
@@ -652,293 +673,242 @@ fn handle_canvas_interaction(
     }
 }
 
+/// True press/release/drag simulation backed by headless `ControllerEngine`.
 fn handle_simulate_interaction(
     app: &mut SomaticApp,
+    ui: &Ui,
     response: &egui::Response,
+    canvas_rect: Rect,
     to_world: impl Fn(Pos2) -> Vec2Mm,
 ) {
-    if response.clicked_by(egui::PointerButton::Primary)
-        && let Some(pos) = response.interact_pointer_pos()
+    let primary_pressed = ui.input(|i| i.pointer.primary_pressed());
+    let primary_down = ui.input(|i| i.pointer.primary_down());
+    let primary_released = ui.input(|i| i.pointer.primary_released());
+
+    // Pointer DOWN on canvas -> start press, pressure strike, analog drag, or encoder turn
+    if primary_pressed
+        && let Some(pos) = ui.ctx().pointer_latest_pos()
+        && canvas_rect.contains(pos)
     {
         let world = to_world(pos);
-        if let Some(hit_id) = hit_test_component(app, world) {
+        if let Some(hit_id) = hit_test_placement(app, world) {
             app.selected_components = vec![hit_id.clone()];
-            trigger_simulated_press(app, &hit_id, 0.92);
+            if let Some(def) = app
+                .project
+                .layout
+                .resolve_definition(&hit_id, &app.project.hardware, &app.registry)
+                .cloned()
+            {
+                if let Some(slot) = def
+                    .capabilities
+                    .iter()
+                    .find(|c| matches!(c.kind, CapabilityKind::AnalogInput { .. }))
+                {
+                    let start_value = app
+                        .engine
+                        .control_values
+                        .get(&hit_id)
+                        .copied()
+                        .unwrap_or(0.5);
+                    app.viewport.drag = CanvasDragState::SimulatingAnalog {
+                        component_id: hit_id,
+                        slot_id: slot.id.clone(),
+                        start_screen_y: pos.y,
+                        start_value,
+                    };
+                } else if let Some(slot) = def
+                    .capabilities
+                    .iter()
+                    .find(|c| matches!(c.kind, CapabilityKind::RotaryEncoder { .. }))
+                {
+                    // Shift+Click on an encoder actuates its push switch; normal drag turns it!
+                    if ui.input(|i| i.modifiers.shift)
+                        && let Some(push_slot) = def
+                            .capabilities
+                            .iter()
+                            .find(|c| matches!(c.kind, CapabilityKind::DigitalInput { .. }))
+                    {
+                        app.dispatch_engine_event(HardwareEvent::DigitalChange {
+                            component_id: hit_id.clone(),
+                            slot_id: push_slot.id.clone(),
+                            pressed: true,
+                        });
+                        app.viewport.drag = CanvasDragState::SimulatingPress {
+                            component_id: hit_id,
+                            slot_id: push_slot.id.clone(),
+                            is_pressure: false,
+                        };
+                    } else {
+                        app.viewport.drag = CanvasDragState::SimulatingEncoder {
+                            component_id: hit_id,
+                            slot_id: slot.id.clone(),
+                            last_screen_y: pos.y,
+                            accum_px: 0.0,
+                        };
+                    }
+                } else if let Some(slot) = def
+                    .capabilities
+                    .iter()
+                    .find(|c| matches!(c.kind, CapabilityKind::PressureSensor { .. }))
+                {
+                    app.dispatch_engine_event(HardwareEvent::PressureChange {
+                        component_id: hit_id.clone(),
+                        slot_id: slot.id.clone(),
+                        force: 0.85,
+                    });
+                    app.viewport.drag = CanvasDragState::SimulatingPress {
+                        component_id: hit_id,
+                        slot_id: slot.id.clone(),
+                        is_pressure: true,
+                    };
+                } else if let Some(slot) = def
+                    .capabilities
+                    .iter()
+                    .find(|c| matches!(c.kind, CapabilityKind::DigitalInput { .. }))
+                {
+                    app.dispatch_engine_event(HardwareEvent::DigitalChange {
+                        component_id: hit_id.clone(),
+                        slot_id: slot.id.clone(),
+                        pressed: true,
+                    });
+                    app.viewport.drag = CanvasDragState::SimulatingPress {
+                        component_id: hit_id,
+                        slot_id: slot.id.clone(),
+                        is_pressure: false,
+                    };
+                } else {
+                    app.led_runtime.push_trigger(world, 0.9, Some(hit_id), None);
+                }
+            }
         } else {
-            // Clicking empty canvas in Simulate mode fires a test spatial ripple!
             app.led_runtime.push_trigger(world, 1.0, None, None);
         }
     }
 
-    if response.drag_started_by(egui::PointerButton::Primary)
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        let world = to_world(pos);
-        if let Some(hit_id) = hit_test_component(app, world) {
-            app.selected_components = vec![hit_id.clone()];
-            let start_value = app
-                .led_runtime
-                .control_values
-                .get(&hit_id)
-                .copied()
-                .unwrap_or(0.5);
-            app.viewport.drag = CanvasDragState::SimulatingControl {
-                component_id: hit_id,
-                start_screen_y: pos.y,
+    // Pointer HELD / DRAGGED -> continuous analog, encoder steps, or FSR aftertouch
+    if primary_down && let Some(pos) = ui.ctx().pointer_latest_pos() {
+        match app.viewport.drag.clone() {
+            CanvasDragState::SimulatingAnalog {
+                component_id,
+                slot_id,
+                start_screen_y,
                 start_value,
-            };
+            } => {
+                let raw = (start_value + (start_screen_y - pos.y) / 110.0).clamp(0.0, 1.0);
+                app.dispatch_engine_event(HardwareEvent::AnalogChange {
+                    component_id,
+                    slot_id,
+                    raw_value: raw,
+                });
+            }
+            CanvasDragState::SimulatingEncoder {
+                component_id,
+                slot_id,
+                last_screen_y,
+                accum_px,
+            } => {
+                let dy = last_screen_y - pos.y;
+                let total = accum_px + dy;
+                let step_px = 6.0;
+                let steps = (total / step_px).trunc() as i16;
+                let rem = total - steps as f32 * step_px;
+                if steps != 0 {
+                    app.dispatch_engine_event(HardwareEvent::EncoderDelta {
+                        component_id: component_id.clone(),
+                        slot_id: slot_id.clone(),
+                        steps,
+                    });
+                }
+                app.viewport.drag = CanvasDragState::SimulatingEncoder {
+                    component_id,
+                    slot_id,
+                    last_screen_y: pos.y,
+                    accum_px: rem,
+                };
+            }
+            CanvasDragState::SimulatingPress {
+                component_id,
+                slot_id,
+                is_pressure: true,
+            } if response.dragged() => {
+                let delta = response.drag_delta().y;
+                if delta.abs() > 0.2 {
+                    let cur = app
+                        .engine
+                        .control_values
+                        .get(&component_id)
+                        .copied()
+                        .unwrap_or(0.85);
+                    let next = (cur - delta / 80.0).clamp(0.15, 1.0);
+                    app.dispatch_engine_event(HardwareEvent::PressureChange {
+                        component_id,
+                        slot_id,
+                        force: next,
+                    });
+                }
+            }
+            _ => {}
         }
     }
 
-    if response.dragged_by(egui::PointerButton::Primary)
-        && let CanvasDragState::SimulatingControl {
+    // Pointer RELEASED -> proper release event (NoteOff / Momentary Layer return / Modifier off)
+    if primary_released {
+        if let CanvasDragState::SimulatingPress {
             component_id,
-            start_screen_y,
-            start_value,
+            slot_id,
+            is_pressure,
         } = app.viewport.drag.clone()
-        && let Some(pos) = response.interact_pointer_pos()
-    {
-        let new_val = (start_value + (start_screen_y - pos.y) / 110.0).clamp(0.0, 1.0);
-        let prev_val = app
-            .led_runtime
-            .control_values
-            .insert(component_id.clone(), new_val)
-            .unwrap_or(start_value);
-
-        if (new_val - prev_val).abs() > 0.008 {
-            emit_continuous_control_midi(app, &component_id, new_val, new_val - prev_val);
+        {
+            if is_pressure {
+                app.dispatch_engine_event(HardwareEvent::PressureChange {
+                    component_id,
+                    slot_id,
+                    force: 0.0,
+                });
+            } else {
+                app.dispatch_engine_event(HardwareEvent::DigitalChange {
+                    component_id,
+                    slot_id,
+                    pressed: false,
+                });
+            }
         }
-    }
-
-    if response.drag_stopped() {
         app.viewport.drag = CanvasDragState::None;
     }
 }
 
-fn trigger_simulated_press(app: &mut SomaticApp, component_id: &ComponentId, intensity: f32) {
-    let Some(comp) = app.project.layout.component(component_id).cloned() else {
-        return;
-    };
-    let Some(def) = app.registry.get(&comp.definition_id).cloned() else {
-        return;
-    };
-
-    // Toggle / flash local control value
-    let cur = app
-        .led_runtime
-        .control_values
-        .get(component_id)
-        .copied()
-        .unwrap_or(0.0);
-    let next_val = if cur > 0.5 { 0.0 } else { intensity };
-    app.led_runtime
-        .control_values
-        .insert(component_id.clone(), next_val);
-
-    // Find first digital/FSR/push capability slot
-    let slot_id = def
-        .capabilities
-        .iter()
-        .find(|c| {
-            matches!(
-                c.kind,
-                CapabilityKind::PressureSensor { .. } | CapabilityKind::DigitalInput { .. }
-            )
-        })
-        .map(|c| c.id.clone());
-
-    if let Some(slot) = slot_id
-        && let Some(binding) = app
-            .project
-            .behaviour
-            .resolve_binding(
-                component_id,
-                &slot,
-                &app.active_layer,
-                app.active_modifier.as_ref(),
-            )
-            .cloned()
-    {
-        match binding.action {
-            MidiAction::Note {
-                channel,
-                note,
-                velocity,
-                mode,
-            } => {
-                let vel = ((velocity as f32) * intensity).clamp(1.0, 127.0) as u8;
-                let msg = if mode == TriggerMode::Toggle && next_val < 0.1 {
-                    MidiMessage::NoteOff {
-                        channel,
-                        note,
-                        velocity: 0,
-                    }
-                } else {
-                    MidiMessage::NoteOn {
-                        channel,
-                        note,
-                        velocity: vel,
-                    }
-                };
-                app.emit_simulated_midi(msg, Some(component_id.clone()));
-            }
-            MidiAction::ControlChange {
-                channel,
-                cc,
-                min,
-                max,
-                ..
-            } => {
-                let v = if next_val > 0.5 { max } else { min };
-                app.emit_simulated_midi(
-                    MidiMessage::ControlChange {
-                        channel,
-                        cc,
-                        value: v,
-                    },
-                    Some(component_id.clone()),
-                );
-            }
-            MidiAction::LayerSwitch { target_layer, .. } => {
-                if app.active_layer == target_layer {
-                    if let Some(first) = app.project.behaviour.layers.first() {
-                        app.active_layer = first.id.clone();
-                    }
-                } else {
-                    app.active_layer = target_layer;
-                }
-                app.led_runtime.active_layer = app.active_layer.clone();
-                app.led_runtime.push_trigger(
-                    comp.position_mm,
-                    1.0,
-                    Some(component_id.clone()),
-                    None,
-                );
-            }
-            MidiAction::ModifierAction { modifier_id, .. } => {
-                if app.active_modifier.as_ref() == Some(&modifier_id) {
-                    app.active_modifier = None;
-                } else {
-                    app.active_modifier = Some(modifier_id);
-                }
-                app.led_runtime.push_trigger(
-                    comp.position_mm,
-                    0.85,
-                    Some(component_id.clone()),
-                    None,
-                );
-            }
-            _ => {
-                app.led_runtime.push_trigger(
-                    comp.position_mm,
-                    intensity,
-                    Some(component_id.clone()),
-                    None,
-                );
-            }
-        }
-    } else {
-        app.led_runtime.push_trigger(
-            comp.position_mm,
-            intensity,
-            Some(component_id.clone()),
-            None,
-        );
-    }
-}
-
-fn emit_continuous_control_midi(
-    app: &mut SomaticApp,
-    component_id: &ComponentId,
-    norm: f32,
-    delta: f32,
-) {
-    let Some(comp) = app.project.layout.component(component_id).cloned() else {
-        return;
-    };
-    let Some(def) = app.registry.get(&comp.definition_id).cloned() else {
-        return;
-    };
-
-    let slot_id = def
-        .capabilities
-        .iter()
-        .find(|c| {
-            matches!(
-                c.kind,
-                CapabilityKind::AnalogInput { .. }
-                    | CapabilityKind::RotaryEncoder { .. }
-                    | CapabilityKind::PressureSensor { .. }
-            )
-        })
-        .map(|c| c.id.clone());
-
-    if let Some(slot) = slot_id
-        && let Some(binding) = app
-            .project
-            .behaviour
-            .resolve_binding(
-                component_id,
-                &slot,
-                &app.active_layer,
-                app.active_modifier.as_ref(),
-            )
-            .cloned()
-        && let MidiAction::ControlChange {
-            channel,
-            cc,
-            min,
-            max,
-            mode,
-        } = binding.action
-    {
-        let value = match mode {
-            CcMode::Absolute | CcMode::MomentaryToggle => {
-                (min as f32 + (max as f32 - min as f32) * norm).round() as u8
-            }
-            CcMode::RelativeTwosComp => {
-                if delta >= 0.0 {
-                    1
-                } else {
-                    127
-                }
-            }
-            CcMode::RelativeBinaryOffset => {
-                if delta >= 0.0 {
-                    65
-                } else {
-                    63
-                }
-            }
+fn hit_test_placement(app: &SomaticApp, world_mm: Vec2Mm) -> Option<ComponentId> {
+    // Prefer interactive front-panel controls over co-located LEDs and rear PCB ICs!
+    let mut candidates: Vec<(u8, ComponentId)> = Vec::new();
+    for pl in &app.project.layout.placements {
+        let Some(def) = app.project.layout.resolve_definition(
+            &pl.component_id,
+            &app.project.hardware,
+            &app.registry,
+        ) else {
+            continue;
         };
-        app.emit_simulated_midi(MidiMessage::ControlChange { channel, cc, value }, None);
-    }
-}
-
-fn hit_test_component(app: &SomaticApp, world_mm: Vec2Mm) -> Option<ComponentId> {
-    // Check front-panel components first (top-most), then internal PCB components
-    for mounting in [MountingPlane::FrontPanel, MountingPlane::InternalPcb] {
-        if mounting == MountingPlane::InternalPcb && !app.viewport.show_pcb_layer {
+        if def.mounting == MountingPlane::InternalPcb && !app.viewport.show_pcb_ics {
             continue;
         }
-        for comp in app.project.layout.components.iter().rev() {
-            let Some(def) = app.registry.get(&comp.definition_id) else {
-                continue;
+        if let Some(rect) = app.project.layout.component_bounds_mm(
+            &pl.component_id,
+            &app.project.hardware,
+            &app.registry,
+        ) && rect.contains_point(world_mm)
+        {
+            let priority = if def.has_midi_capabilities() {
+                0
+            } else if def.mounting != MountingPlane::InternalPcb {
+                1
+            } else {
+                2
             };
-            if def.mounting != mounting {
-                continue;
-            }
-            if let Some(rect) = app
-                .project
-                .layout
-                .component_bounds_mm(&comp.id, &app.registry)
-                && rect.contains_point(world_mm)
-            {
-                return Some(comp.id.clone());
-            }
+            candidates.push((priority, pl.component_id.clone()));
         }
     }
-    None
+    candidates.sort_by_key(|(prio, _)| *prio);
+    candidates.into_iter().next().map(|(_, id)| id)
 }
 
 fn draw_grid(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
@@ -1010,11 +980,10 @@ fn draw_enclosure(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
     let rect = Rect::from_min_max(tl, br);
     let radius = (enc.corner_radius_mm * zoom).clamp(0.0, 24.0);
 
-    // Anodized chassis surface
     painter.rect_filled(
         rect,
         CornerRadius::same(radius as u8),
-        Color32::from_rgb(24, 28, 36),
+        Color32::from_rgb(22, 26, 34),
     );
     painter.rect_stroke(
         rect,
@@ -1023,7 +992,6 @@ fn draw_enclosure(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
         egui::StrokeKind::Outside,
     );
 
-    // Mounting holes
     for hole in &enc.mounting_holes {
         let c = Pos2::new(
             canvas_rect.min.x + (hole.position_mm.x - pan.x) * zoom,
@@ -1032,17 +1000,8 @@ fn draw_enclosure(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
         let r = (hole.diameter_mm * 0.5 * zoom).max(2.0);
         painter.circle_filled(c, r, BG_CANVAS);
         painter.circle_stroke(c, r, Stroke::new(1.0_f32, Color32::from_rgb(130, 144, 165)));
-        painter.line_segment(
-            [Pos2::new(c.x - r - 2.0, c.y), Pos2::new(c.x + r + 2.0, c.y)],
-            Stroke::new(0.7_f32, Color32::from_rgb(80, 92, 110)),
-        );
-        painter.line_segment(
-            [Pos2::new(c.x, c.y - r - 2.0), Pos2::new(c.x, c.y + r + 2.0)],
-            Stroke::new(0.7_f32, Color32::from_rgb(80, 92, 110)),
-        );
     }
 
-    // Outer mm dimension callouts
     if app.viewport.show_dimensions {
         painter.text(
             Pos2::new(rect.center().x, rect.min.y - 10.0),
@@ -1061,6 +1020,107 @@ fn draw_enclosure(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
     }
 }
 
+fn draw_pcb_assemblies(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
+    let zoom = app.viewport.zoom_px_per_mm;
+    let pan = app.viewport.pan_mm;
+    let to_px = |mm: Vec2Mm| -> Pos2 {
+        Pos2::new(
+            canvas_rect.min.x + (mm.x - pan.x) * zoom,
+            canvas_rect.min.y + (mm.y - pan.y) * zoom,
+        )
+    };
+
+    for asm in &app.project.layout.assemblies {
+        if !asm.visible {
+            continue;
+        }
+        let b = asm.bounds_mm();
+        let rect = Rect::from_min_max(to_px(b.min), to_px(b.max));
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(2),
+            Color32::from_rgba_unmultiplied(16, 56, 44, 48),
+        );
+
+        if asm.outline_segments_mm.is_empty() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(2),
+                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 145)),
+                egui::StrokeKind::Inside,
+            );
+        } else {
+            for seg in &asm.outline_segments_mm {
+                let a = to_px(asm.local_to_surface(seg.start));
+                let b = to_px(asm.local_to_surface(seg.end));
+                painter.line_segment(
+                    [a, b],
+                    Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 165)),
+                );
+            }
+        }
+
+        for hole in &asm.mounting_holes {
+            let c = to_px(asm.local_to_surface(hole.position_mm));
+            let r = (hole.diameter_mm * 0.5 * zoom).max(1.8);
+            painter.circle_stroke(
+                c,
+                r,
+                Stroke::new(0.9_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 145)),
+            );
+        }
+
+        painter.text(
+            Pos2::new(rect.min.x + 5.0, rect.max.y - 4.0),
+            Align2::LEFT_BOTTOM,
+            format!(
+                "PCB: {} ({:.0}×{:.0}mm)",
+                asm.name, asm.board_size_mm.x, asm.board_size_mm.y
+            ),
+            FontId::monospace(9.0),
+            Color32::from_rgba_unmultiplied(110, 231, 183, 165),
+        );
+    }
+}
+
+fn draw_composite_links(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
+    let zoom = app.viewport.zoom_px_per_mm;
+    let pan = app.viewport.pan_mm;
+    let to_px = |mm: Vec2Mm| -> Pos2 {
+        Pos2::new(
+            canvas_rect.min.x + (mm.x - pan.x) * zoom,
+            canvas_rect.min.y + (mm.y - pan.y) * zoom,
+        )
+    };
+
+    for comp in &app.project.layout.composites {
+        let Some(primary_pos) = app
+            .project
+            .layout
+            .placement(&comp.primary_component)
+            .map(|p| to_px(p.position_mm))
+        else {
+            continue;
+        };
+        for member in &comp.member_components {
+            if member == &comp.primary_component {
+                continue;
+            }
+            if let Some(mpos) = app
+                .project
+                .layout
+                .placement(member)
+                .map(|p| to_px(p.position_mm))
+            {
+                painter.line_segment(
+                    [primary_pos, mpos],
+                    Stroke::new(1.4_f32, Color32::from_rgba_unmultiplied(167, 139, 250, 135)),
+                );
+            }
+        }
+    }
+}
+
 fn draw_group_overlays(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
     let zoom = app.viewport.zoom_px_per_mm;
     let pan = app.viewport.pan_mm;
@@ -1072,15 +1132,15 @@ fn draw_group_overlays(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
         let mut max_y = f32::NEG_INFINITY;
         let mut count = 0;
 
-        for comp in &app.project.layout.components {
-            if comp.group_id.as_ref() != Some(&group.id) {
+        for pl in &app.project.layout.placements {
+            if pl.group_id.as_ref() != Some(&group.id) {
                 continue;
             }
-            if let Some(b) = app
-                .project
-                .layout
-                .component_bounds_mm(&comp.id, &app.registry)
-            {
+            if let Some(b) = app.project.layout.component_bounds_mm(
+                &pl.component_id,
+                &app.project.hardware,
+                &app.registry,
+            ) {
                 min_x = min_x.min(b.min.x);
                 min_y = min_y.min(b.min.y);
                 max_x = max_x.max(b.max.x);
@@ -1126,26 +1186,30 @@ fn draw_group_overlays(painter: &Painter, canvas_rect: Rect, app: &SomaticApp) {
     }
 }
 
-fn draw_component(
+fn draw_placement(
     painter: &Painter,
     canvas_rect: Rect,
     app: &SomaticApp,
-    comp: &ComponentInstance,
+    pl: &SurfacePlacement,
     def: &ComponentDefinition,
-    is_pcb_layer: bool,
+    is_pcb_ic: bool,
 ) {
     let zoom = app.viewport.zoom_px_per_mm;
     let pan = app.viewport.pan_mm;
-    let selected = app.selected_components.contains(&comp.id);
+    let selected = app.selected_components.contains(&pl.component_id);
     let sim_val = app
-        .led_runtime
+        .engine
         .control_values
-        .get(&comp.id)
+        .get(&pl.component_id)
         .copied()
         .unwrap_or(0.5);
+    let label = app
+        .project
+        .layout
+        .resolve_label(&pl.component_id, &app.project.hardware);
 
     let world_to_px = |local_mm: Vec2Mm| -> Pos2 {
-        let w = comp.position_mm + local_mm.rotate_deg(comp.rotation_deg);
+        let w = pl.position_mm + local_mm.rotate_deg(pl.rotation_deg);
         Pos2::new(
             canvas_rect.min.x + (w.x - pan.x) * zoom,
             canvas_rect.min.y + (w.y - pan.y) * zoom,
@@ -1153,7 +1217,7 @@ fn draw_component(
     };
 
     let center = world_to_px(Vec2Mm::ZERO);
-    let is_rot_90 = ((comp.rotation_deg / 90.0).round() as i32).rem_euclid(2) == 1;
+    let is_rot_90 = ((pl.rotation_deg / 90.0).round() as i32).rem_euclid(2) == 1;
     let (draw_w_mm, draw_h_mm) = if is_rot_90 {
         (def.footprint.height_mm, def.footprint.width_mm)
     } else {
@@ -1161,23 +1225,23 @@ fn draw_component(
     };
     let outer_rect = Rect::from_center_size(center, Vec2::new(draw_w_mm * zoom, draw_h_mm * zoom));
 
-    let alpha_scale = if is_pcb_layer { 0.45 } else { 1.0 };
-    let base_fill = if is_pcb_layer {
-        Color32::from_rgba_unmultiplied(22, 68, 52, 95)
+    let base_fill = if is_pcb_ic {
+        Color32::from_rgba_unmultiplied(20, 62, 48, 90)
+    } else if def.is_virtual() {
+        Color32::from_rgba_unmultiplied(30, 48, 76, 175)
     } else {
         Color32::from_rgb(33, 38, 48)
     };
     let base_stroke = if selected {
         Stroke::new(2.0_f32, ACCENT_AMBER)
-    } else if is_pcb_layer {
+    } else if is_pcb_ic {
         Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 140))
-    } else if def.is_composite() {
-        Stroke::new(1.1_f32, Color32::from_rgb(122, 134, 168))
+    } else if def.is_virtual() {
+        Stroke::new(1.2_f32, ACCENT_CYAN)
     } else {
         Stroke::new(1.0_f32, Color32::from_rgb(86, 98, 118))
     };
 
-    // 1. Footprint outline
     match def.footprint.outline {
         OutlineShape::Rect { corner_radius_mm } => {
             let r = (corner_radius_mm * zoom).clamp(0.0, 14.0) as u8;
@@ -1196,7 +1260,6 @@ fn draw_component(
         }
     }
 
-    // 2. Declarative vector primitives (no hardcoded component ID checks!)
     for prim in &def.footprint.primitives {
         match prim {
             FootprintPrimitive::Rect {
@@ -1216,14 +1279,18 @@ fn draw_component(
                 let r = Rect::from_center_size(c, Vec2::new(pw, ph));
                 let cr = (*corner_radius_mm * zoom).clamp(0.0, 12.0) as u8;
                 if let Some(f) = fill {
+                    let boost = if !is_pcb_ic && sim_val > 0.6 && def.has_midi_capabilities() {
+                        22
+                    } else {
+                        0
+                    };
                     painter.rect_filled(
                         r,
                         CornerRadius::same(cr),
-                        Color32::from_rgba_unmultiplied(
-                            f[0],
-                            f[1],
-                            f[2],
-                            (255.0 * alpha_scale) as u8,
+                        Color32::from_rgb(
+                            f[0].saturating_add(boost),
+                            f[1].saturating_add(boost),
+                            f[2].saturating_add(boost),
                         ),
                     );
                 }
@@ -1273,19 +1340,6 @@ fn draw_component(
                     [top, bot],
                     Stroke::new(2.5_f32, Color32::from_rgb(12, 15, 20)),
                 );
-
-                // Scale ticks
-                for step in 0..=10 {
-                    let y = -length_mm * 0.5 + (step as f32 / 10.0) * length_mm;
-                    let a = world_to_px(*center_mm + Vec2Mm::new(-5.5, y));
-                    let b = world_to_px(*center_mm + Vec2Mm::new(-3.2, y));
-                    painter.line_segment(
-                        [a, b],
-                        Stroke::new(0.8_f32, Color32::from_rgb(90, 102, 120)),
-                    );
-                }
-
-                // Live fader cap position from sim_val (0 = bottom, 1 = top)
                 let cap_y = length_mm * 0.5 - sim_val * length_mm;
                 let cap_c = world_to_px(*center_mm + Vec2Mm::new(0.0, cap_y));
                 let (cw, ch) = if is_rot_90 {
@@ -1305,7 +1359,6 @@ fn draw_component(
                     Stroke::new(1.0_f32, Color32::from_rgb(160, 174, 194)),
                     egui::StrokeKind::Inside,
                 );
-                // Center indicator stripe
                 painter.line_segment(
                     [
                         Pos2::new(cap_rect.min.x + 2.0, cap_rect.center().y),
@@ -1325,13 +1378,11 @@ fn draw_component(
                 painter.circle_stroke(c, r, Stroke::new(1.2_f32, Color32::from_rgb(138, 152, 172)));
                 painter.circle_filled(c, r * 0.72, Color32::from_rgb(36, 42, 52));
                 if *has_pointer {
-                    // -135° to +135° sweep
-                    let angle = (-135.0 + sim_val * 270.0 - 90.0 + comp.rotation_deg).to_radians();
+                    let angle = (-135.0 + sim_val * 270.0 - 90.0 + pl.rotation_deg).to_radians();
                     let tip = Pos2::new(c.x + angle.cos() * r * 0.85, c.y + angle.sin() * r * 0.85);
                     painter.line_segment([c, tip], Stroke::new(2.0_f32, ACCENT_AMBER));
                 } else {
-                    // Endless encoder dot
-                    let angle = (sim_val * 360.0 - 90.0 + comp.rotation_deg).to_radians();
+                    let angle = (sim_val * 360.0 - 90.0 + pl.rotation_deg).to_radians();
                     let dot = Pos2::new(c.x + angle.cos() * r * 0.55, c.y + angle.sin() * r * 0.55);
                     painter.circle_filled(dot, (r * 0.16).max(1.5), ACCENT_CYAN);
                 }
@@ -1356,7 +1407,7 @@ fn draw_component(
                         .behaviour
                         .layers
                         .iter()
-                        .find(|l| l.id == app.active_layer)
+                        .find(|l| l.id == app.engine.active_layer)
                         .map(|l| l.name.as_str())
                         .unwrap_or("MAIN");
                     painter.text(
@@ -1366,14 +1417,14 @@ fn draw_component(
                             "{} | {:.0}BPM",
                             layer_name, app.project.runtime.device_prefs.bpm
                         ),
-                        FontId::monospace((3.0 * zoom).clamp(7.0, 11.0)),
+                        FontId::monospace((2.8 * zoom).clamp(7.0, 10.5)),
                         ACCENT_CYAN,
                     );
                     painter.text(
                         Pos2::new(r.min.x + 3.0, r.max.y - 3.0),
                         Align2::LEFT_BOTTOM,
                         &app.last_midi_summary,
-                        FontId::monospace((2.4 * zoom).clamp(6.5, 9.5)),
+                        FontId::monospace((2.2 * zoom).clamp(6.5, 9.0)),
                         Color32::from_rgb(176, 232, 255),
                     );
                 }
@@ -1394,47 +1445,43 @@ fn draw_component(
                 painter.rect_filled(
                     r,
                     CornerRadius::same(2),
-                    Color32::from_rgba_unmultiplied(24, 52, 44, 115),
+                    Color32::from_rgba_unmultiplied(24, 52, 44, 110),
                 );
                 painter.rect_stroke(
                     r,
                     CornerRadius::same(2),
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 160)),
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(52, 211, 153, 155)),
                     egui::StrokeKind::Inside,
                 );
             }
         }
     }
 
-    // Component name label
-    if app.viewport.show_labels && zoom > 1.4 {
+    if app.viewport.show_labels && zoom > 1.4 && !def.has_led_emitters() {
         let label_col = if selected {
             ACCENT_AMBER
-        } else if is_pcb_layer {
+        } else if is_pcb_ic {
             Color32::from_rgba_unmultiplied(110, 231, 183, 185)
         } else {
             TEXT_PRIMARY
         };
-        let label_pos = if is_pcb_layer {
-            center
+        let (label_pos, align) = if is_pcb_ic {
+            (center, Align2::CENTER_CENTER)
         } else {
-            Pos2::new(outer_rect.center().x, outer_rect.max.y + 2.0)
-        };
-        let align = if is_pcb_layer {
-            Align2::CENTER_CENTER
-        } else {
-            Align2::CENTER_TOP
+            (
+                Pos2::new(outer_rect.center().x, outer_rect.max.y + 2.0),
+                Align2::CENTER_TOP,
+            )
         };
         painter.text(
             label_pos,
             align,
-            &comp.name,
-            FontId::monospace((2.8 * zoom).clamp(8.5, 11.5)),
+            &label,
+            FontId::monospace((2.6 * zoom).clamp(8.5, 11.0)),
             label_col,
         );
     }
 
-    // Selection corner handles
     if selected {
         let hs = 3.5;
         for pt in [
@@ -1449,7 +1496,7 @@ fn draw_component(
                 ACCENT_AMBER,
             );
         }
-        if comp.locked {
+        if pl.locked {
             painter.text(
                 outer_rect.right_top() + Vec2::new(-3.0, 2.0),
                 Align2::RIGHT_TOP,
@@ -1548,7 +1595,6 @@ fn draw_rulers(painter: &Painter, available: Rect, canvas_rect: Rect, app: &Soma
         count += 1;
     }
 
-    // Cursor tick projection onto rulers
     if let Some(c) = app.viewport.cursor_mm {
         let cx = canvas_rect.min.x + (c.x - pan.x) * zoom;
         let cy = canvas_rect.min.y + (c.y - pan.y) * zoom;

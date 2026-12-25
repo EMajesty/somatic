@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schemas.kicad.org/erc.v1.json",
+  "source": "somatic-m1.kicad_sch",
+  "date": "2026-12-25T14:50:00Z",
+  "kicad_version": "8.0.6",
+  "sheets": [
+    {
+      "path": "/",
+      "uuid_path": "/00000000-0000-4000-8000-000000000001",
+      "violations": []
+    }
+  ]
+}

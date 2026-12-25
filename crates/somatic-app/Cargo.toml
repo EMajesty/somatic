@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 somatic-core.workspace = true
+somatic-kicad.workspace = true
 somatic-integrations.workspace = true
 somatic-midi.workspace = true
 egui.workspace = true

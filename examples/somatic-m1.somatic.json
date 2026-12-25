@@ -1,0 +1,2980 @@
+{
+  "format_version": "2.0.0",
+  "metadata": {
+    "name": "Somatic M1 — RP2040 Hybrid Performance Controller",
+    "author": "Somatic Reference Design (somati.cc)",
+    "description": "Imported directly from KiCad (somatic-m1.kicad_sch + 2 PCB assemblies). Features RP2040 MCU, direct GPIO buttons, ADC pot/fader/FSR pad, direct & shift-registered EC11 encoders, 2x chained 74HC165 shift registers, 6-pixel WS2812B LED chain, and I2C SSD1306 OLED.",
+    "created_at": "2026-12-25T14:58:58.426768245Z",
+    "updated_at": "2026-12-25T14:58:58.426768245Z",
+    "tags": [
+      "kicad",
+      "rp2040",
+      "74hc165",
+      "ws2812b"
+    ]
+  },
+  "hardware": {
+    "sources": [
+      {
+        "path": "examples/kicad/somatic-m1/somatic-m1.kicad_sch",
+        "importer": "somatic-kicad native .kicad_sch parser",
+        "imported_at": "2026-12-25T14:58:58.426698946Z",
+        "title": "Somatic M1 — RP2040 Hybrid MIDI Controller",
+        "sheet_count": 1
+      }
+    ],
+    "components": [
+      {
+        "id": "kicad:10000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "10000000-0000-4000-8000-000000000001",
+        "reference": "U1",
+        "value": "RaspberryPi_Pico",
+        "lib_id": "MCU_Module:RaspberryPi_Pico",
+        "footprint": "Module:RPi_Pico_SMD_TH",
+        "properties": {
+          "Footprint": "Module:RPi_Pico_SMD_TH",
+          "Reference": "U1",
+          "Value": "RaspberryPi_Pico"
+        },
+        "pins": [
+          {
+            "number": "4",
+            "name": "GP2",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "6",
+            "name": "GP4",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "7",
+            "name": "GP5",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "14",
+            "name": "GP10",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "15",
+            "name": "GP11",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "16",
+            "name": "GP12",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "17",
+            "name": "GP13",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "19",
+            "name": "GP14",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "21",
+            "name": "GP16",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "22",
+            "name": "GP17",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "24",
+            "name": "GP18",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "31",
+            "name": "GP26_ADC0",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "32",
+            "name": "GP27_ADC1",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "34",
+            "name": "GP28_ADC2",
+            "pin_type": "bidirectional"
+          },
+          {
+            "number": "36",
+            "name": "3V3",
+            "pin_type": "power_out"
+          },
+          {
+            "number": "38",
+            "name": "GND",
+            "pin_type": "power_in"
+          }
+        ],
+        "definition_id": "somatic.mcu.rp2040_pico",
+        "definition_override": null,
+        "display_name": "U1"
+      },
+      {
+        "id": "kicad:20000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "20000000-0000-4000-8000-000000000001",
+        "reference": "SW1",
+        "value": "SW_Push",
+        "lib_id": "Switch:SW_Push",
+        "footprint": "Button_Switch_THT:SW_PUSH_12mm",
+        "properties": {
+          "Footprint": "Button_Switch_THT:SW_PUSH_12mm",
+          "Reference": "SW1",
+          "Somatic_Composite": "btn_play",
+          "Somatic_Composite_Kind": "illuminated_button",
+          "Somatic_Label": "BTN_PLAY",
+          "Value": "SW_Push"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.button",
+        "definition_override": null,
+        "display_name": "BTN_PLAY"
+      },
+      {
+        "id": "kicad:20000000-0000-4000-8000-000000000002",
+        "kicad_uuid": "20000000-0000-4000-8000-000000000002",
+        "reference": "SW2",
+        "value": "SW_Push",
+        "lib_id": "Switch:SW_Push",
+        "footprint": "Button_Switch_THT:SW_PUSH_12mm",
+        "properties": {
+          "Footprint": "Button_Switch_THT:SW_PUSH_12mm",
+          "Reference": "SW2",
+          "Somatic_Composite": "btn_shift",
+          "Somatic_Composite_Kind": "illuminated_button",
+          "Somatic_Label": "BTN_SHIFT",
+          "Value": "SW_Push"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.button",
+        "definition_override": null,
+        "display_name": "BTN_SHIFT"
+      },
+      {
+        "id": "kicad:30000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "30000000-0000-4000-8000-000000000001",
+        "reference": "RV1",
+        "value": "10k_B",
+        "lib_id": "Device:R_Potentiometer",
+        "footprint": "Potentiometer_THT:Potentiometer_Alps_RK09K",
+        "properties": {
+          "Footprint": "Potentiometer_THT:Potentiometer_Alps_RK09K",
+          "Reference": "RV1",
+          "Somatic_Label": "POT_CUTOFF",
+          "Value": "10k_B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.potentiometer",
+        "definition_override": null,
+        "display_name": "POT_CUTOFF"
+      },
+      {
+        "id": "kicad:30000000-0000-4000-8000-000000000002",
+        "kicad_uuid": "30000000-0000-4000-8000-000000000002",
+        "reference": "RV2",
+        "value": "10k SlidePot",
+        "lib_id": "Device:R_Potentiometer",
+        "footprint": "Potentiometer_THT:Potentiometer_Bourns_PTA60_Slide",
+        "properties": {
+          "Footprint": "Potentiometer_THT:Potentiometer_Bourns_PTA60_Slide",
+          "Reference": "RV2",
+          "Somatic_Label": "FDR_MASTER",
+          "Somatic_Role": "fader",
+          "Value": "10k SlidePot"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.fader",
+        "definition_override": null,
+        "display_name": "FDR_MASTER"
+      },
+      {
+        "id": "kicad:30000000-0000-4000-8000-000000000003",
+        "kicad_uuid": "30000000-0000-4000-8000-000000000003",
+        "reference": "FSR1",
+        "value": "FSR402",
+        "lib_id": "Sensor:FSR402",
+        "footprint": "Somatic:FSR_Pad_26mm",
+        "properties": {
+          "Footprint": "Somatic:FSR_Pad_26mm",
+          "Reference": "FSR1",
+          "Somatic_Composite": "pad_kick",
+          "Somatic_Composite_Kind": "rgb_pad",
+          "Somatic_Label": "PAD_KICK",
+          "Somatic_Role": "fsr_pad",
+          "Value": "FSR402"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "SENSE",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.fsr_pad",
+        "definition_override": null,
+        "display_name": "PAD_KICK"
+      },
+      {
+        "id": "kicad:70000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "70000000-0000-4000-8000-000000000001",
+        "reference": "R1",
+        "value": "10k",
+        "lib_id": "Device:R",
+        "footprint": "",
+        "properties": {
+          "Reference": "R1",
+          "Value": "10k"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "~",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "~",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.passive.resistor",
+        "definition_override": null,
+        "display_name": "R1"
+      },
+      {
+        "id": "kicad:40000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "40000000-0000-4000-8000-000000000001",
+        "reference": "ENC1",
+        "value": "EC11",
+        "lib_id": "Device:RotaryEncoder_Switch",
+        "footprint": "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch",
+        "properties": {
+          "Footprint": "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch",
+          "Reference": "ENC1",
+          "Somatic_Composite": "enc_filter",
+          "Somatic_Composite_Kind": "illuminated_encoder",
+          "Somatic_Label": "ENC_FILTER",
+          "Value": "EC11"
+        },
+        "pins": [
+          {
+            "number": "A",
+            "name": "A",
+            "pin_type": "passive"
+          },
+          {
+            "number": "C",
+            "name": "C",
+            "pin_type": "passive"
+          },
+          {
+            "number": "B",
+            "name": "B",
+            "pin_type": "passive"
+          },
+          {
+            "number": "S1",
+            "name": "S1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "S2",
+            "name": "S2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.encoder",
+        "definition_override": null,
+        "display_name": "ENC_FILTER"
+      },
+      {
+        "id": "kicad:50000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "50000000-0000-4000-8000-000000000001",
+        "reference": "U2",
+        "value": "74HC165",
+        "lib_id": "74xx:74HC165",
+        "footprint": "Package_SO:SOIC-16",
+        "properties": {
+          "Footprint": "Package_SO:SOIC-16",
+          "Reference": "U2",
+          "Value": "74HC165"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "SH/LD",
+            "pin_type": "input"
+          },
+          {
+            "number": "2",
+            "name": "CLK",
+            "pin_type": "input"
+          },
+          {
+            "number": "10",
+            "name": "SER",
+            "pin_type": "input"
+          },
+          {
+            "number": "9",
+            "name": "QH",
+            "pin_type": "output"
+          },
+          {
+            "number": "11",
+            "name": "A",
+            "pin_type": "input"
+          },
+          {
+            "number": "12",
+            "name": "B",
+            "pin_type": "input"
+          },
+          {
+            "number": "13",
+            "name": "C",
+            "pin_type": "input"
+          },
+          {
+            "number": "14",
+            "name": "D",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.expander.74hc165",
+        "definition_override": null,
+        "display_name": "U2"
+      },
+      {
+        "id": "kicad:50000000-0000-4000-8000-000000000002",
+        "kicad_uuid": "50000000-0000-4000-8000-000000000002",
+        "reference": "U3",
+        "value": "74HC165",
+        "lib_id": "74xx:74HC165",
+        "footprint": "Package_SO:SOIC-16",
+        "properties": {
+          "Footprint": "Package_SO:SOIC-16",
+          "Reference": "U3",
+          "Value": "74HC165"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "SH/LD",
+            "pin_type": "input"
+          },
+          {
+            "number": "2",
+            "name": "CLK",
+            "pin_type": "input"
+          },
+          {
+            "number": "10",
+            "name": "SER",
+            "pin_type": "input"
+          },
+          {
+            "number": "9",
+            "name": "QH",
+            "pin_type": "output"
+          },
+          {
+            "number": "11",
+            "name": "A",
+            "pin_type": "input"
+          },
+          {
+            "number": "12",
+            "name": "B",
+            "pin_type": "input"
+          },
+          {
+            "number": "13",
+            "name": "C",
+            "pin_type": "input"
+          },
+          {
+            "number": "14",
+            "name": "D",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.expander.74hc165",
+        "definition_override": null,
+        "display_name": "U3"
+      },
+      {
+        "id": "kicad:20000000-0000-4000-8000-000000000003",
+        "kicad_uuid": "20000000-0000-4000-8000-000000000003",
+        "reference": "SW3",
+        "value": "SW_Push",
+        "lib_id": "Switch:SW_Push",
+        "footprint": "",
+        "properties": {
+          "Reference": "SW3",
+          "Somatic_Label": "BTN_SNARE",
+          "Value": "SW_Push"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.button",
+        "definition_override": null,
+        "display_name": "BTN_SNARE"
+      },
+      {
+        "id": "kicad:20000000-0000-4000-8000-000000000004",
+        "kicad_uuid": "20000000-0000-4000-8000-000000000004",
+        "reference": "SW4",
+        "value": "SW_Push",
+        "lib_id": "Switch:SW_Push",
+        "footprint": "",
+        "properties": {
+          "Reference": "SW4",
+          "Somatic_Label": "BTN_CLAP",
+          "Value": "SW_Push"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.button",
+        "definition_override": null,
+        "display_name": "BTN_CLAP"
+      },
+      {
+        "id": "kicad:20000000-0000-4000-8000-000000000005",
+        "kicad_uuid": "20000000-0000-4000-8000-000000000005",
+        "reference": "SW5",
+        "value": "SW_Push",
+        "lib_id": "Switch:SW_Push",
+        "footprint": "",
+        "properties": {
+          "Reference": "SW5",
+          "Somatic_Label": "BTN_HAT",
+          "Value": "SW_Push"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.button",
+        "definition_override": null,
+        "display_name": "BTN_HAT"
+      },
+      {
+        "id": "kicad:20000000-0000-4000-8000-000000000006",
+        "kicad_uuid": "20000000-0000-4000-8000-000000000006",
+        "reference": "SW6",
+        "value": "SW_Push",
+        "lib_id": "Switch:SW_Push",
+        "footprint": "",
+        "properties": {
+          "Reference": "SW6",
+          "Somatic_Label": "BTN_LAYER",
+          "Value": "SW_Push"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.button",
+        "definition_override": null,
+        "display_name": "BTN_LAYER"
+      },
+      {
+        "id": "kicad:40000000-0000-4000-8000-000000000002",
+        "kicad_uuid": "40000000-0000-4000-8000-000000000002",
+        "reference": "ENC2",
+        "value": "EC11",
+        "lib_id": "Device:RotaryEncoder_Switch",
+        "footprint": "",
+        "properties": {
+          "Reference": "ENC2",
+          "Somatic_Composite": "enc_fx",
+          "Somatic_Composite_Kind": "illuminated_encoder",
+          "Somatic_Label": "ENC_FX",
+          "Value": "EC11"
+        },
+        "pins": [
+          {
+            "number": "A",
+            "name": "A",
+            "pin_type": "passive"
+          },
+          {
+            "number": "C",
+            "name": "C",
+            "pin_type": "passive"
+          },
+          {
+            "number": "B",
+            "name": "B",
+            "pin_type": "passive"
+          },
+          {
+            "number": "S1",
+            "name": "S1",
+            "pin_type": "passive"
+          },
+          {
+            "number": "S2",
+            "name": "S2",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.input.encoder",
+        "definition_override": null,
+        "display_name": "ENC_FX"
+      },
+      {
+        "id": "kicad:70000000-0000-4000-8000-000000000002",
+        "kicad_uuid": "70000000-0000-4000-8000-000000000002",
+        "reference": "R2",
+        "value": "330",
+        "lib_id": "Device:R",
+        "footprint": "",
+        "properties": {
+          "Reference": "R2",
+          "Value": "330"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "~",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "~",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.passive.resistor",
+        "definition_override": null,
+        "display_name": "R2"
+      },
+      {
+        "id": "kicad:60000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "60000000-0000-4000-8000-000000000001",
+        "reference": "D1",
+        "value": "WS2812B",
+        "lib_id": "LED:WS2812B",
+        "footprint": "",
+        "properties": {
+          "Reference": "D1",
+          "Somatic_Composite": "enc_filter",
+          "Value": "WS2812B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "DOUT",
+            "pin_type": "output"
+          },
+          {
+            "number": "3",
+            "name": "VSS",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "4",
+            "name": "DIN",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.output.ws2812b",
+        "definition_override": null,
+        "display_name": "D1"
+      },
+      {
+        "id": "kicad:60000000-0000-4000-8000-000000000002",
+        "kicad_uuid": "60000000-0000-4000-8000-000000000002",
+        "reference": "D2",
+        "value": "WS2812B",
+        "lib_id": "LED:WS2812B",
+        "footprint": "",
+        "properties": {
+          "Reference": "D2",
+          "Somatic_Composite": "enc_filter",
+          "Value": "WS2812B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "DOUT",
+            "pin_type": "output"
+          },
+          {
+            "number": "3",
+            "name": "VSS",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "4",
+            "name": "DIN",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.output.ws2812b",
+        "definition_override": null,
+        "display_name": "D2"
+      },
+      {
+        "id": "kicad:60000000-0000-4000-8000-000000000003",
+        "kicad_uuid": "60000000-0000-4000-8000-000000000003",
+        "reference": "D3",
+        "value": "WS2812B",
+        "lib_id": "LED:WS2812B",
+        "footprint": "",
+        "properties": {
+          "Reference": "D3",
+          "Somatic_Composite": "pad_kick",
+          "Value": "WS2812B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "DOUT",
+            "pin_type": "output"
+          },
+          {
+            "number": "3",
+            "name": "VSS",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "4",
+            "name": "DIN",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.output.ws2812b",
+        "definition_override": null,
+        "display_name": "D3"
+      },
+      {
+        "id": "kicad:60000000-0000-4000-8000-000000000004",
+        "kicad_uuid": "60000000-0000-4000-8000-000000000004",
+        "reference": "D4",
+        "value": "WS2812B",
+        "lib_id": "LED:WS2812B",
+        "footprint": "",
+        "properties": {
+          "Reference": "D4",
+          "Somatic_Composite": "btn_play",
+          "Value": "WS2812B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "DOUT",
+            "pin_type": "output"
+          },
+          {
+            "number": "3",
+            "name": "VSS",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "4",
+            "name": "DIN",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.output.ws2812b",
+        "definition_override": null,
+        "display_name": "D4"
+      },
+      {
+        "id": "kicad:60000000-0000-4000-8000-000000000005",
+        "kicad_uuid": "60000000-0000-4000-8000-000000000005",
+        "reference": "D5",
+        "value": "WS2812B",
+        "lib_id": "LED:WS2812B",
+        "footprint": "",
+        "properties": {
+          "Reference": "D5",
+          "Somatic_Composite": "btn_shift",
+          "Value": "WS2812B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "DOUT",
+            "pin_type": "output"
+          },
+          {
+            "number": "3",
+            "name": "VSS",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "4",
+            "name": "DIN",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.output.ws2812b",
+        "definition_override": null,
+        "display_name": "D5"
+      },
+      {
+        "id": "kicad:60000000-0000-4000-8000-000000000006",
+        "kicad_uuid": "60000000-0000-4000-8000-000000000006",
+        "reference": "D6",
+        "value": "WS2812B",
+        "lib_id": "LED:WS2812B",
+        "footprint": "",
+        "properties": {
+          "Reference": "D6",
+          "Somatic_Composite": "enc_fx",
+          "Value": "WS2812B"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VDD",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "DOUT",
+            "pin_type": "output"
+          },
+          {
+            "number": "3",
+            "name": "VSS",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "4",
+            "name": "DIN",
+            "pin_type": "input"
+          }
+        ],
+        "definition_id": "somatic.output.ws2812b",
+        "definition_override": null,
+        "display_name": "D6"
+      },
+      {
+        "id": "kicad:80000000-0000-4000-8000-000000000001",
+        "kicad_uuid": "80000000-0000-4000-8000-000000000001",
+        "reference": "DISP1",
+        "value": "SSD1306_128x64",
+        "lib_id": "Display_Graphic:SSD1306",
+        "footprint": "",
+        "properties": {
+          "I2C_Address": "0x3C",
+          "Reference": "DISP1",
+          "Somatic_Label": "OLED_MAIN",
+          "Value": "SSD1306_128x64"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "VCC",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "2",
+            "name": "GND",
+            "pin_type": "power_in"
+          },
+          {
+            "number": "3",
+            "name": "SCL",
+            "pin_type": "input"
+          },
+          {
+            "number": "4",
+            "name": "SDA",
+            "pin_type": "bidirectional"
+          }
+        ],
+        "definition_id": "somatic.output.oled_ssd1306",
+        "definition_override": null,
+        "display_name": "OLED_MAIN"
+      },
+      {
+        "id": "kicad:70000000-0000-4000-8000-000000000003",
+        "kicad_uuid": "70000000-0000-4000-8000-000000000003",
+        "reference": "R3",
+        "value": "4.7k",
+        "lib_id": "Device:R",
+        "footprint": "",
+        "properties": {
+          "Reference": "R3",
+          "Value": "4.7k"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "~",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "~",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.passive.resistor",
+        "definition_override": null,
+        "display_name": "R3"
+      },
+      {
+        "id": "kicad:70000000-0000-4000-8000-000000000004",
+        "kicad_uuid": "70000000-0000-4000-8000-000000000004",
+        "reference": "R4",
+        "value": "4.7k",
+        "lib_id": "Device:R",
+        "footprint": "",
+        "properties": {
+          "Reference": "R4",
+          "Value": "4.7k"
+        },
+        "pins": [
+          {
+            "number": "1",
+            "name": "~",
+            "pin_type": "passive"
+          },
+          {
+            "number": "2",
+            "name": "~",
+            "pin_type": "passive"
+          }
+        ],
+        "definition_id": "somatic.passive.resistor",
+        "definition_override": null,
+        "display_name": "R4"
+      }
+    ],
+    "nets": [
+      {
+        "code": 1,
+        "name": "LED_MCU",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "4",
+            "pin_name": "GP2"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000002",
+            "reference": "R2",
+            "pin_number": "1",
+            "pin_name": "~"
+          }
+        ]
+      },
+      {
+        "code": 2,
+        "name": "I2C0_SDA",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "6",
+            "pin_name": "GP4"
+          },
+          {
+            "component_id": "kicad:80000000-0000-4000-8000-000000000001",
+            "reference": "DISP1",
+            "pin_number": "4",
+            "pin_name": "SDA"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000003",
+            "reference": "R3",
+            "pin_number": "1",
+            "pin_name": "~"
+          }
+        ]
+      },
+      {
+        "code": 3,
+        "name": "I2C0_SCL",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "7",
+            "pin_name": "GP5"
+          },
+          {
+            "component_id": "kicad:80000000-0000-4000-8000-000000000001",
+            "reference": "DISP1",
+            "pin_number": "3",
+            "pin_name": "SCL"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000004",
+            "reference": "R4",
+            "pin_number": "1",
+            "pin_name": "~"
+          }
+        ]
+      },
+      {
+        "code": 4,
+        "name": "BTN_PLAY",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "14",
+            "pin_name": "GP10"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000001",
+            "reference": "SW1",
+            "pin_number": "1",
+            "pin_name": "1"
+          }
+        ]
+      },
+      {
+        "code": 5,
+        "name": "BTN_SHIFT",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "15",
+            "pin_name": "GP11"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000002",
+            "reference": "SW2",
+            "pin_number": "1",
+            "pin_name": "1"
+          }
+        ]
+      },
+      {
+        "code": 6,
+        "name": "ENC1_A",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "16",
+            "pin_name": "GP12"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+            "reference": "ENC1",
+            "pin_number": "A",
+            "pin_name": "A"
+          }
+        ]
+      },
+      {
+        "code": 7,
+        "name": "ENC1_B",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "17",
+            "pin_name": "GP13"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+            "reference": "ENC1",
+            "pin_number": "B",
+            "pin_name": "B"
+          }
+        ]
+      },
+      {
+        "code": 8,
+        "name": "ENC1_SW",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "19",
+            "pin_name": "GP14"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+            "reference": "ENC1",
+            "pin_number": "S1",
+            "pin_name": "S1"
+          }
+        ]
+      },
+      {
+        "code": 9,
+        "name": "SR_DATA",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "21",
+            "pin_name": "GP16"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "9",
+            "pin_name": "QH"
+          }
+        ]
+      },
+      {
+        "code": 10,
+        "name": "SR_LATCH",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "22",
+            "pin_name": "GP17"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "1",
+            "pin_name": "SH/LD"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "1",
+            "pin_name": "SH/LD"
+          }
+        ]
+      },
+      {
+        "code": 11,
+        "name": "SR_CLK",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "24",
+            "pin_name": "GP18"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "2",
+            "pin_name": "CLK"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "2",
+            "pin_name": "CLK"
+          }
+        ]
+      },
+      {
+        "code": 12,
+        "name": "ADC_POT1",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "31",
+            "pin_name": "GP26_ADC0"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000001",
+            "reference": "RV1",
+            "pin_number": "2",
+            "pin_name": "2"
+          }
+        ]
+      },
+      {
+        "code": 13,
+        "name": "ADC_FDR1",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "32",
+            "pin_name": "GP27_ADC1"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000002",
+            "reference": "RV2",
+            "pin_number": "2",
+            "pin_name": "2"
+          }
+        ]
+      },
+      {
+        "code": 14,
+        "name": "ADC_FSR1",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "34",
+            "pin_name": "GP28_ADC2"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000003",
+            "reference": "FSR1",
+            "pin_number": "2",
+            "pin_name": "SENSE"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000001",
+            "reference": "R1",
+            "pin_number": "1",
+            "pin_name": "~"
+          }
+        ]
+      },
+      {
+        "code": 15,
+        "name": "SR_CASCADE",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "10",
+            "pin_name": "SER"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "9",
+            "pin_name": "QH"
+          }
+        ]
+      },
+      {
+        "code": 16,
+        "name": "SR0_SW3",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "11",
+            "pin_name": "A"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000003",
+            "reference": "SW3",
+            "pin_number": "1",
+            "pin_name": "1"
+          }
+        ]
+      },
+      {
+        "code": 17,
+        "name": "SR0_SW4",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "12",
+            "pin_name": "B"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000004",
+            "reference": "SW4",
+            "pin_number": "1",
+            "pin_name": "1"
+          }
+        ]
+      },
+      {
+        "code": 18,
+        "name": "SR0_SW5",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "13",
+            "pin_name": "C"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000005",
+            "reference": "SW5",
+            "pin_number": "1",
+            "pin_name": "1"
+          }
+        ]
+      },
+      {
+        "code": 19,
+        "name": "SR0_SW6",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+            "reference": "U2",
+            "pin_number": "14",
+            "pin_name": "D"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000006",
+            "reference": "SW6",
+            "pin_number": "1",
+            "pin_name": "1"
+          }
+        ]
+      },
+      {
+        "code": 20,
+        "name": "ENC2_A",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "11",
+            "pin_name": "A"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+            "reference": "ENC2",
+            "pin_number": "A",
+            "pin_name": "A"
+          }
+        ]
+      },
+      {
+        "code": 21,
+        "name": "ENC2_B",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "12",
+            "pin_name": "B"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+            "reference": "ENC2",
+            "pin_number": "B",
+            "pin_name": "B"
+          }
+        ]
+      },
+      {
+        "code": 22,
+        "name": "ENC2_SW",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "13",
+            "pin_name": "C"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+            "reference": "ENC2",
+            "pin_number": "S1",
+            "pin_name": "S1"
+          }
+        ]
+      },
+      {
+        "code": 23,
+        "name": "LED_DIN_0",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000002",
+            "reference": "R2",
+            "pin_number": "2",
+            "pin_name": "~"
+          },
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000001",
+            "reference": "D1",
+            "pin_number": "4",
+            "pin_name": "DIN"
+          }
+        ]
+      },
+      {
+        "code": 24,
+        "name": "LED_D1_D2",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000001",
+            "reference": "D1",
+            "pin_number": "2",
+            "pin_name": "DOUT"
+          },
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000002",
+            "reference": "D2",
+            "pin_number": "4",
+            "pin_name": "DIN"
+          }
+        ]
+      },
+      {
+        "code": 25,
+        "name": "LED_D2_D3",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000002",
+            "reference": "D2",
+            "pin_number": "2",
+            "pin_name": "DOUT"
+          },
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000003",
+            "reference": "D3",
+            "pin_number": "4",
+            "pin_name": "DIN"
+          }
+        ]
+      },
+      {
+        "code": 26,
+        "name": "LED_D3_D4",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000003",
+            "reference": "D3",
+            "pin_number": "2",
+            "pin_name": "DOUT"
+          },
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000004",
+            "reference": "D4",
+            "pin_number": "4",
+            "pin_name": "DIN"
+          }
+        ]
+      },
+      {
+        "code": 27,
+        "name": "LED_D4_D5",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000004",
+            "reference": "D4",
+            "pin_number": "2",
+            "pin_name": "DOUT"
+          },
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000005",
+            "reference": "D5",
+            "pin_number": "4",
+            "pin_name": "DIN"
+          }
+        ]
+      },
+      {
+        "code": 28,
+        "name": "LED_D5_D6",
+        "is_power": false,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000005",
+            "reference": "D5",
+            "pin_number": "2",
+            "pin_name": "DOUT"
+          },
+          {
+            "component_id": "kicad:60000000-0000-4000-8000-000000000006",
+            "reference": "D6",
+            "pin_number": "4",
+            "pin_name": "DIN"
+          }
+        ]
+      },
+      {
+        "code": 29,
+        "name": "+3V3",
+        "is_power": true,
+        "is_ground": false,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "36",
+            "pin_name": "3V3"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000001",
+            "reference": "RV1",
+            "pin_number": "1",
+            "pin_name": "1"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000002",
+            "reference": "RV2",
+            "pin_number": "1",
+            "pin_name": "1"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000003",
+            "reference": "FSR1",
+            "pin_number": "1",
+            "pin_name": "1"
+          },
+          {
+            "component_id": "kicad:80000000-0000-4000-8000-000000000001",
+            "reference": "DISP1",
+            "pin_number": "1",
+            "pin_name": "VCC"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000003",
+            "reference": "R3",
+            "pin_number": "2",
+            "pin_name": "~"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000004",
+            "reference": "R4",
+            "pin_number": "2",
+            "pin_name": "~"
+          }
+        ]
+      },
+      {
+        "code": 30,
+        "name": "GND",
+        "is_power": false,
+        "is_ground": true,
+        "nodes": [
+          {
+            "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+            "reference": "U1",
+            "pin_number": "38",
+            "pin_name": "GND"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000001",
+            "reference": "SW1",
+            "pin_number": "2",
+            "pin_name": "2"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000002",
+            "reference": "SW2",
+            "pin_number": "2",
+            "pin_name": "2"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000001",
+            "reference": "RV1",
+            "pin_number": "3",
+            "pin_name": "3"
+          },
+          {
+            "component_id": "kicad:30000000-0000-4000-8000-000000000002",
+            "reference": "RV2",
+            "pin_number": "3",
+            "pin_name": "3"
+          },
+          {
+            "component_id": "kicad:70000000-0000-4000-8000-000000000001",
+            "reference": "R1",
+            "pin_number": "2",
+            "pin_name": "~"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+            "reference": "ENC1",
+            "pin_number": "C",
+            "pin_name": "C"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+            "reference": "ENC1",
+            "pin_number": "S2",
+            "pin_name": "S2"
+          },
+          {
+            "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+            "reference": "U3",
+            "pin_number": "10",
+            "pin_name": "SER"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000003",
+            "reference": "SW3",
+            "pin_number": "2",
+            "pin_name": "2"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000004",
+            "reference": "SW4",
+            "pin_number": "2",
+            "pin_name": "2"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000005",
+            "reference": "SW5",
+            "pin_number": "2",
+            "pin_name": "2"
+          },
+          {
+            "component_id": "kicad:20000000-0000-4000-8000-000000000006",
+            "reference": "SW6",
+            "pin_number": "2",
+            "pin_name": "2"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+            "reference": "ENC2",
+            "pin_number": "C",
+            "pin_name": "C"
+          },
+          {
+            "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+            "reference": "ENC2",
+            "pin_number": "S2",
+            "pin_name": "S2"
+          },
+          {
+            "component_id": "kicad:80000000-0000-4000-8000-000000000001",
+            "reference": "DISP1",
+            "pin_number": "2",
+            "pin_name": "GND"
+          }
+        ]
+      }
+    ],
+    "erc_report": {
+      "source": "somatic-m1.kicad_sch",
+      "generated_at": "2026-12-25T14:50:00Z",
+      "violations": []
+    }
+  },
+  "layout": {
+    "enclosure": {
+      "width_mm": 248.0,
+      "height_mm": 130.0,
+      "corner_radius_mm": 5.0,
+      "material": "Bead-Blasted 6061 Aluminum (2.0mm)",
+      "mounting_holes": [
+        {
+          "label": "M3-TL",
+          "position_mm": {
+            "x": 6.0,
+            "y": 6.0
+          },
+          "diameter_mm": 3.2
+        },
+        {
+          "label": "M3-TR",
+          "position_mm": {
+            "x": 242.0,
+            "y": 6.0
+          },
+          "diameter_mm": 3.2
+        },
+        {
+          "label": "M3-BL",
+          "position_mm": {
+            "x": 6.0,
+            "y": 124.0
+          },
+          "diameter_mm": 3.2
+        },
+        {
+          "label": "M3-BR",
+          "position_mm": {
+            "x": 242.0,
+            "y": 124.0
+          },
+          "diameter_mm": 3.2
+        }
+      ]
+    },
+    "grid_pitch_mm": 5.0,
+    "snap_to_grid": true,
+    "snap_to_guides": true,
+    "assemblies": [
+      {
+        "id": "pcb_main_control_pcb",
+        "name": "Main Control PCB",
+        "source_path": "examples/kicad/somatic-m1/somatic-m1.kicad_pcb",
+        "origin_mm": {
+          "x": 10.0,
+          "y": 10.0
+        },
+        "rotation_deg": 0.0,
+        "board_size_mm": {
+          "x": 170.0,
+          "y": 110.0
+        },
+        "outline_segments_mm": [
+          {
+            "start": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "end": {
+              "x": 170.0,
+              "y": 0.0
+            }
+          },
+          {
+            "start": {
+              "x": 170.0,
+              "y": 0.0
+            },
+            "end": {
+              "x": 170.0,
+              "y": 110.0
+            }
+          },
+          {
+            "start": {
+              "x": 170.0,
+              "y": 110.0
+            },
+            "end": {
+              "x": 0.0,
+              "y": 110.0
+            }
+          },
+          {
+            "start": {
+              "x": 0.0,
+              "y": 110.0
+            },
+            "end": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        ],
+        "mounting_holes": [
+          {
+            "label": "H1",
+            "position_mm": {
+              "x": 6.0,
+              "y": 6.0
+            },
+            "diameter_mm": 3.2
+          },
+          {
+            "label": "H2",
+            "position_mm": {
+              "x": 164.0,
+              "y": 6.0
+            },
+            "diameter_mm": 3.2
+          },
+          {
+            "label": "H3",
+            "position_mm": {
+              "x": 6.0,
+              "y": 104.0
+            },
+            "diameter_mm": 3.2
+          },
+          {
+            "label": "H4",
+            "position_mm": {
+              "x": 164.0,
+              "y": 104.0
+            },
+            "diameter_mm": 3.2
+          }
+        ],
+        "visible": true,
+        "locked": false
+      },
+      {
+        "id": "pcb_analog_fader_wing_pcb",
+        "name": "Analog Fader Wing PCB",
+        "source_path": "examples/kicad/somatic-m1/somatic-m1-fader-wing.kicad_pcb",
+        "origin_mm": {
+          "x": 186.0,
+          "y": 10.0
+        },
+        "rotation_deg": 0.0,
+        "board_size_mm": {
+          "x": 52.0,
+          "y": 110.0
+        },
+        "outline_segments_mm": [
+          {
+            "start": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "end": {
+              "x": 52.0,
+              "y": 0.0
+            }
+          },
+          {
+            "start": {
+              "x": 52.0,
+              "y": 0.0
+            },
+            "end": {
+              "x": 52.0,
+              "y": 110.0
+            }
+          },
+          {
+            "start": {
+              "x": 52.0,
+              "y": 110.0
+            },
+            "end": {
+              "x": 0.0,
+              "y": 110.0
+            }
+          },
+          {
+            "start": {
+              "x": 0.0,
+              "y": 110.0
+            },
+            "end": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        ],
+        "mounting_holes": [
+          {
+            "label": "H5",
+            "position_mm": {
+              "x": 6.0,
+              "y": 6.0
+            },
+            "diameter_mm": 3.2
+          },
+          {
+            "label": "H6",
+            "position_mm": {
+              "x": 46.0,
+              "y": 104.0
+            },
+            "diameter_mm": 3.2
+          }
+        ],
+        "visible": true,
+        "locked": false
+      }
+    ],
+    "placements": [
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 36.0,
+          "y": 34.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 26.0,
+            "y": 24.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_446e9368",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:60000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 25.0,
+          "y": 34.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 15.0,
+            "y": 24.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:60000000-0000-4000-8000-000000000002",
+        "position_mm": {
+          "x": 47.0,
+          "y": 34.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 37.0,
+            "y": 24.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+        "position_mm": {
+          "x": 72.0,
+          "y": 34.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 62.0,
+            "y": 24.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_446e9368",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:60000000-0000-4000-8000-000000000006",
+        "position_mm": {
+          "x": 72.0,
+          "y": 21.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 62.0,
+            "y": 11.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:80000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 114.0,
+          "y": 34.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 104.0,
+            "y": 24.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 152.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 142.0,
+            "y": 16.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:60000000-0000-4000-8000-000000000004",
+        "position_mm": {
+          "x": 152.0,
+          "y": 26.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 142.0,
+            "y": 16.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000002",
+        "position_mm": {
+          "x": 152.0,
+          "y": 44.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 142.0,
+            "y": 34.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:60000000-0000-4000-8000-000000000005",
+        "position_mm": {
+          "x": 152.0,
+          "y": 44.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 142.0,
+            "y": 34.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:30000000-0000-4000-8000-000000000003",
+        "position_mm": {
+          "x": 36.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 26.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_e26474e4",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:60000000-0000-4000-8000-000000000003",
+        "position_mm": {
+          "x": 36.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 26.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000003",
+        "position_mm": {
+          "x": 72.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 62.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_e26474e4",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000004",
+        "position_mm": {
+          "x": 96.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 86.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_e26474e4",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000005",
+        "position_mm": {
+          "x": 120.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 110.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_e26474e4",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000006",
+        "position_mm": {
+          "x": 152.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 142.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_e26474e4",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:10000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 95.0,
+          "y": 104.0
+        },
+        "rotation_deg": 90.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 85.0,
+            "y": 94.0
+          },
+          "local_rot_deg": 90.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:50000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 45.0,
+          "y": 104.0
+        },
+        "rotation_deg": 90.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 35.0,
+            "y": 94.0
+          },
+          "local_rot_deg": 90.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:50000000-0000-4000-8000-000000000002",
+        "position_mm": {
+          "x": 22.0,
+          "y": 104.0
+        },
+        "rotation_deg": 90.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_main_control_pcb",
+          "local_pos_mm": {
+            "x": 12.0,
+            "y": 94.0
+          },
+          "local_rot_deg": 90.0
+        },
+        "locked": false,
+        "group_id": null,
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:30000000-0000-4000-8000-000000000001",
+        "position_mm": {
+          "x": 212.0,
+          "y": 32.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_analog_fader_wing_pcb",
+          "local_pos_mm": {
+            "x": 26.0,
+            "y": 22.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_1b2806a6",
+        "notes": ""
+      },
+      {
+        "component_id": "kicad:30000000-0000-4000-8000-000000000002",
+        "position_mm": {
+          "x": 212.0,
+          "y": 82.0
+        },
+        "rotation_deg": 0.0,
+        "source": {
+          "kind": "pcb_imported",
+          "assembly_id": "pcb_analog_fader_wing_pcb",
+          "local_pos_mm": {
+            "x": 26.0,
+            "y": 72.0
+          },
+          "local_rot_deg": 0.0
+        },
+        "locked": false,
+        "group_id": "grp_1b2806a6",
+        "notes": ""
+      }
+    ],
+    "virtual_controls": [],
+    "composites": [
+      {
+        "id": "comp_meta_btn_play",
+        "name": "btn_play",
+        "kind": "illuminated_button",
+        "primary_component": "kicad:20000000-0000-4000-8000-000000000001",
+        "led_components": [
+          "kicad:60000000-0000-4000-8000-000000000004"
+        ],
+        "member_components": [
+          "kicad:20000000-0000-4000-8000-000000000001",
+          "kicad:60000000-0000-4000-8000-000000000004"
+        ],
+        "from_kicad_metadata": true
+      },
+      {
+        "id": "comp_meta_btn_shift",
+        "name": "btn_shift",
+        "kind": "illuminated_button",
+        "primary_component": "kicad:20000000-0000-4000-8000-000000000002",
+        "led_components": [
+          "kicad:60000000-0000-4000-8000-000000000005"
+        ],
+        "member_components": [
+          "kicad:20000000-0000-4000-8000-000000000002",
+          "kicad:60000000-0000-4000-8000-000000000005"
+        ],
+        "from_kicad_metadata": true
+      },
+      {
+        "id": "comp_meta_enc_filter",
+        "name": "enc_filter",
+        "kind": "illuminated_encoder",
+        "primary_component": "kicad:40000000-0000-4000-8000-000000000001",
+        "led_components": [
+          "kicad:60000000-0000-4000-8000-000000000001",
+          "kicad:60000000-0000-4000-8000-000000000002"
+        ],
+        "member_components": [
+          "kicad:40000000-0000-4000-8000-000000000001",
+          "kicad:60000000-0000-4000-8000-000000000001",
+          "kicad:60000000-0000-4000-8000-000000000002"
+        ],
+        "from_kicad_metadata": true
+      },
+      {
+        "id": "comp_meta_enc_fx",
+        "name": "enc_fx",
+        "kind": "illuminated_encoder",
+        "primary_component": "kicad:40000000-0000-4000-8000-000000000002",
+        "led_components": [
+          "kicad:60000000-0000-4000-8000-000000000006"
+        ],
+        "member_components": [
+          "kicad:40000000-0000-4000-8000-000000000002",
+          "kicad:60000000-0000-4000-8000-000000000006"
+        ],
+        "from_kicad_metadata": true
+      },
+      {
+        "id": "comp_meta_pad_kick",
+        "name": "pad_kick",
+        "kind": "rgb_velocity_pad",
+        "primary_component": "kicad:30000000-0000-4000-8000-000000000003",
+        "led_components": [
+          "kicad:60000000-0000-4000-8000-000000000003"
+        ],
+        "member_components": [
+          "kicad:30000000-0000-4000-8000-000000000003",
+          "kicad:60000000-0000-4000-8000-000000000003"
+        ],
+        "from_kicad_metadata": true
+      }
+    ],
+    "groups": [
+      {
+        "id": "grp_446e9368",
+        "name": "Macro Encoders",
+        "color": [
+          78,
+          168,
+          222
+        ]
+      },
+      {
+        "id": "grp_e26474e4",
+        "name": "Pads & Triggers",
+        "color": [
+          244,
+          162,
+          97
+        ]
+      },
+      {
+        "id": "grp_1b2806a6",
+        "name": "Analog Wing",
+        "color": [
+          82,
+          183,
+          136
+        ]
+      }
+    ]
+  },
+  "behaviour": {
+    "layers": [
+      {
+        "id": "layer_main",
+        "name": "Main Mix",
+        "color": [
+          56,
+          189,
+          248
+        ],
+        "description": "Primary drum/synth control layer"
+      },
+      {
+        "id": "layer_perform",
+        "name": "Perform",
+        "color": [
+          251,
+          146,
+          60
+        ],
+        "description": "Clip launch and scene trigger layer"
+      },
+      {
+        "id": "layer_fx",
+        "name": "FX Send",
+        "color": [
+          167,
+          139,
+          250
+        ],
+        "description": "Aux sends & macro FX modulation"
+      }
+    ],
+    "modifiers": [
+      {
+        "id": "mod_shift",
+        "name": "Shift",
+        "description": "Hold for fine/alternate MIDI CCs"
+      }
+    ],
+    "bindings": [
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 16,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "encoder_ring_meter"
+          },
+          "on_color": [
+            56,
+            210,
+            255
+          ],
+          "off_color": [
+            16,
+            24,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": "mod_shift",
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 48,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000001",
+        "slot_id": "push",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 24,
+          "min": 0,
+          "max": 127,
+          "mode": "momentary_toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 17,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "encoder_ring_meter"
+          },
+          "on_color": [
+            56,
+            210,
+            255
+          ],
+          "off_color": [
+            16,
+            24,
+            36
+          ]
+        }
+      },
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+        "slot_id": "rotary",
+        "layer_id": "layer_main",
+        "modifier_id": "mod_shift",
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 49,
+          "min": 0,
+          "max": 127,
+          "mode": "relative_twos_comp"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:40000000-0000-4000-8000-000000000002",
+        "slot_id": "push",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 25,
+          "min": 0,
+          "max": 127,
+          "mode": "momentary_toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000001",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 1,
+          "note": 94,
+          "velocity": 127,
+          "mode": "toggle"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "led_brightness"
+          },
+          "on_color": [
+            52,
+            211,
+            153
+          ],
+          "off_color": [
+            18,
+            24,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000002",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "modifier_action",
+          "modifier_id": "mod_shift",
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "local_control_value"
+          },
+          "target_mode": {
+            "mode": "led_brightness"
+          },
+          "on_color": [
+            250,
+            204,
+            21
+          ],
+          "off_color": [
+            18,
+            24,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "kicad:30000000-0000-4000-8000-000000000003",
+        "slot_id": "fsr",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 36,
+          "velocity": 120,
+          "mode": "momentary"
+        },
+        "feedback": {
+          "enabled": true,
+          "source": {
+            "source": "incoming_midi_note",
+            "channel": 10,
+            "note": 36
+          },
+          "target_mode": {
+            "mode": "trigger_spatial_effect",
+            "effect_id": "fx_pad_ripple"
+          },
+          "on_color": [
+            255,
+            130,
+            50
+          ],
+          "off_color": [
+            18,
+            22,
+            32
+          ]
+        }
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000003",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 38,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000004",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 39,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000005",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "note",
+          "channel": 10,
+          "note": 42,
+          "velocity": 112,
+          "mode": "momentary"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:20000000-0000-4000-8000-000000000006",
+        "slot_id": "switch",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "layer_switch",
+          "target_layer": "layer_perform",
+          "mode": "toggle"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:30000000-0000-4000-8000-000000000001",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 74,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      },
+      {
+        "component_id": "kicad:30000000-0000-4000-8000-000000000002",
+        "slot_id": "wiper",
+        "layer_id": "layer_main",
+        "modifier_id": null,
+        "action": {
+          "kind": "control_change",
+          "channel": 1,
+          "cc": 7,
+          "min": 0,
+          "max": 127,
+          "mode": "absolute"
+        },
+        "feedback": null
+      }
+    ],
+    "param_overrides": {}
+  },
+  "runtime": {
+    "effects": [
+      {
+        "id": "fx_enclosure_gradient",
+        "name": "Ambient Surface Gradient",
+        "enabled": true,
+        "kind": {
+          "kind": "spatial_gradient",
+          "shape": "linear",
+          "angle_deg": 20.0,
+          "center_mm": {
+            "x": 124.0,
+            "y": 65.0
+          },
+          "scale_mm": 240.0,
+          "drift_speed": 0.04
+        },
+        "palette": [
+          {
+            "position": 0.0,
+            "color": [
+              14,
+              52,
+              112
+            ]
+          },
+          {
+            "position": 0.5,
+            "color": [
+              16,
+              128,
+              140
+            ]
+          },
+          {
+            "position": 1.0,
+            "color": [
+              152,
+              68,
+              36
+            ]
+          }
+        ],
+        "blend_mode": "alpha",
+        "opacity": 0.55,
+        "target_group": null,
+        "trigger": {
+          "trigger": "continuous"
+        }
+      },
+      {
+        "id": "fx_horizon_wave",
+        "name": "Directional Horizon Wave",
+        "enabled": true,
+        "kind": {
+          "kind": "directional_wave",
+          "angle_deg": 28.0,
+          "wavelength_mm": 140.0,
+          "speed_mm_per_sec": 50.0,
+          "waveform": "sine"
+        },
+        "palette": [
+          {
+            "position": 0.0,
+            "color": [
+              0,
+              12,
+              32
+            ]
+          },
+          {
+            "position": 0.6,
+            "color": [
+              0,
+              198,
+              255
+            ]
+          },
+          {
+            "position": 1.0,
+            "color": [
+              255,
+              138,
+              48
+            ]
+          }
+        ],
+        "blend_mode": "add",
+        "opacity": 0.45,
+        "target_group": null,
+        "trigger": {
+          "trigger": "continuous"
+        }
+      },
+      {
+        "id": "fx_pad_ripple",
+        "name": "Pad Strike Ripple",
+        "enabled": true,
+        "kind": {
+          "kind": "radial_ripple",
+          "origin_mm": {
+            "x": 36.0,
+            "y": 82.0
+          },
+          "follow_trigger_position": true,
+          "speed_mm_per_sec": 120.0,
+          "ring_width_mm": 24.0,
+          "decay_per_sec": 0.95,
+          "repeat_period_sec": null
+        },
+        "palette": [
+          {
+            "position": 0.0,
+            "color": [
+              255,
+              240,
+              160
+            ]
+          },
+          {
+            "position": 0.5,
+            "color": [
+              255,
+              112,
+              42
+            ]
+          },
+          {
+            "position": 1.0,
+            "color": [
+              144,
+              48,
+              255
+            ]
+          }
+        ],
+        "blend_mode": "add",
+        "opacity": 1.0,
+        "target_group": null,
+        "trigger": {
+          "trigger": "on_component_actuated",
+          "component_id": null
+        }
+      }
+    ],
+    "device_prefs": {
+      "preferred_midi_in": null,
+      "preferred_midi_out": null,
+      "global_brightness": 0.9,
+      "bpm": 124.0,
+      "default_layer": "layer_main"
+    }
+  }
+}

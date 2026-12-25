@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use somatic_core::{ComponentId, EvaluatedLed, HardwareNodeId, LayerId, RuntimeConfig};
+use somatic_core::{ComponentId, EvaluatedLed, LayerId, RuntimeConfig};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -27,8 +27,7 @@ pub struct DeviceTelemetry {
     pub active_layer: LayerId,
 }
 
-/// Extension point for live bidirectional controller configuration and LED streaming
-/// (over MIDI SysEx, USB HID, or CDC Serial in future firmware adapters).
+/// Extension point for live bidirectional controller configuration & LED frame streaming.
 pub trait LiveDeviceProtocol: Send + Sync {
     fn probe_device(&mut self) -> Result<DeviceIdentity, LiveProtocolError>;
     fn push_runtime_config(&mut self, config: &RuntimeConfig) -> Result<(), LiveProtocolError>;
@@ -36,27 +35,17 @@ pub trait LiveDeviceProtocol: Send + Sync {
     fn poll_telemetry(&mut self) -> Result<DeviceTelemetry, LiveProtocolError>;
 }
 
-/// Detected physical or MIDI input event during an interactive Hardware Learning session.
+/// Physical or MIDI input event captured during Hardware Learning.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum HardwareLearnEvent {
-    GpioPinActivity {
-        node_id: HardwareNodeId,
-        pin_name: String,
-    },
-    MatrixActivity {
-        matrix_id: String,
-        row: usize,
-        col: usize,
-    },
-    MidiActivity {
-        channel: u8,
-        summary: String,
-    },
+    McuGpioActivity { mcu_ref: String, gpio_name: String },
+    MidiActivity { channel: u8, summary: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum HardwareLearnState {
+    #[default]
     Idle,
     Listening {
         target_component: ComponentId,
@@ -69,19 +58,9 @@ pub enum HardwareLearnState {
     },
 }
 
-/// Stateful controller for Hardware Learning workflows:
-/// select a component on the canvas -> enter Learn mode -> actuate the physical control -> bind.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct HardwareLearnSession {
     pub state: HardwareLearnState,
-}
-
-impl Default for HardwareLearnSession {
-    fn default() -> Self {
-        Self {
-            state: HardwareLearnState::Idle,
-        }
-    }
 }
 
 impl HardwareLearnSession {

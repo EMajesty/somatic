@@ -61,6 +61,12 @@ impl Sub for Vec2Mm {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LineSegmentMm {
+    pub start: Vec2Mm,
+    pub end: Vec2Mm,
+}
+
 /// Axis-aligned bounding rectangle in physical millimetres.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RectMm {
@@ -190,8 +196,8 @@ pub struct EnclosureSpec {
 
 impl Default for EnclosureSpec {
     fn default() -> Self {
-        let w = 220.0;
-        let h = 140.0;
+        let w = 250.0;
+        let h = 130.0;
         let inset = 6.0;
         Self {
             width_mm: w,

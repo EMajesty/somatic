@@ -2374,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "somatic-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2384,6 +2384,7 @@ dependencies = [
  "serde_json",
  "somatic-core",
  "somatic-integrations",
+ "somatic-kicad",
  "somatic-midi",
  "tracing",
  "tracing-subscriber",
@@ -2391,7 +2392,7 @@ dependencies = [
 
 [[package]]
 name = "somatic-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2402,17 +2403,30 @@ dependencies = [
 
 [[package]]
 name = "somatic-integrations"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
  "somatic-core",
+ "somatic-kicad",
  "thiserror 2.0.24",
 ]
 
 [[package]]
+name = "somatic-kicad"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "somatic-core",
+ "thiserror 2.0.24",
+ "tracing",
+]
+
+[[package]]
 name = "somatic-midi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "midir",
