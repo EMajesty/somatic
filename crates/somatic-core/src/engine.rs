@@ -114,6 +114,42 @@ impl ControllerEngine {
         self.active_layer = layer_id;
     }
 
+    /// Reliably release all currently active notes, latched toggles, pressure strikes,
+    /// momentary layers, and modifiers (e.g., on mode exit, focus loss, or MIDI panic).
+    pub fn release_all_inputs(&mut self) -> Vec<ControllerOutput> {
+        let mut out = Vec::new();
+        let active_notes = std::mem::take(&mut self.active_notes);
+        for ((cid, _), note) in active_notes {
+            self.control_values.insert(cid, 0.0);
+            out.push(ControllerOutput::Midi(EngineMidiEvent::NoteOff {
+                channel: note.channel,
+                note: note.note,
+                velocity: 0,
+            }));
+        }
+        self.latched_toggles.clear();
+        self.pressure_struck.clear();
+        if let Some((_, _, first_prev)) = self.layer_return_stack.first().cloned() {
+            self.layer_return_stack.clear();
+            self.active_layer = first_prev.clone();
+            out.push(ControllerOutput::LayerChanged(first_prev));
+        }
+        let mods: Vec<_> = self.active_modifiers.iter().cloned().collect();
+        self.active_modifiers.clear();
+        for modifier_id in mods {
+            out.push(ControllerOutput::ModifierChanged {
+                modifier_id,
+                active: false,
+            });
+        }
+        out
+    }
+
+    /// Number of currently held / latched notes tracked by the engine.
+    pub fn active_note_count(&self) -> usize {
+        self.active_notes.len()
+    }
+
     /// Process one hardware/MIDI/tick event and return all emitted controller outputs.
     pub fn process_event(
         &mut self,

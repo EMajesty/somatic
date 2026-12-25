@@ -1,7 +1,7 @@
-use crate::state::{DockTab, SomaticApp};
+use crate::state::{BulkMidiKind, BulkSortOrder, DockTab, SomaticApp};
 use crate::theme::{
-    ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_VIOLET, BG_SURFACE, BORDER_HAIRLINE,
-    TEXT_MUTED,
+    ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_ROSE, ACCENT_VIOLET, BG_SURFACE,
+    BORDER_HAIRLINE, TEXT_MUTED,
 };
 use egui::{CornerRadius, Frame, RichText, Stroke, Ui};
 use somatic_core::{
@@ -183,27 +183,339 @@ fn show_multi_selection_inspector(app: &mut SomaticApp, ui: &mut Ui) {
         .count();
 
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Rotate 90°").clicked() {
+        if ui.small_button("Rot 90°").clicked() {
             app.rotate_selection(90.0);
         }
-        if ui.button("Visual Group").clicked() {
+        if ui.small_button("Group").clicked() {
             let ids = app.selected_components.clone();
             let idx = app.project.layout.groups.len() + 1;
             app.apply_mutation("Group components", |p| {
                 p.layout.group_components(&ids, format!("Group {idx}"));
             });
         }
+        let all_locked = app
+            .selected_components
+            .iter()
+            .all(|id| app.project.layout.placement(id).is_some_and(|p| p.locked));
         if ui
-            .add_enabled(elec_count >= 2, egui::Button::new("Link as Composite"))
+            .small_button(if all_locked { "Unlock All" } else { "Lock All" })
             .clicked()
         {
-            app.show_composite_modal = true;
-            app.focus_tab(DockTab::Components);
+            let ids = app.selected_components.clone();
+            let next_lock = !all_locked;
+            app.apply_mutation(
+                if next_lock {
+                    "Lock selected placements"
+                } else {
+                    "Unlock selected placements"
+                },
+                |p| {
+                    for id in &ids {
+                        if let Some(pl) = p.layout.placement_mut(id) {
+                            pl.locked = next_lock;
+                        }
+                    }
+                },
+            );
         }
-        if ui.button("Unplace").clicked() {
+        if ui.small_button("Unplace").clicked() {
             app.unplace_selection();
         }
     });
+
+    // Inline Composite creation directly from multi-selection
+    if elec_count >= 2 {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut app.composite_name_input)
+                    .hint_text("Composite name")
+                    .desired_width(125.0),
+            );
+            if ui
+                .small_button("Link Composite")
+                .on_hover_text("Link selected electrical parts (e.g. Encoder + RGB LEDs) into one Composite Control")
+                .clicked()
+            {
+                let name = app.composite_name_input.trim().to_owned();
+                let sel = app.selected_components.clone();
+                let reg = app.registry.clone();
+                let hw_snap = app.resolved.hardware.clone();
+                let final_name = if name.is_empty() {
+                    format!("Composite {}", app.project.layout.composites.len() + 1)
+                } else {
+                    name
+                };
+                app.apply_mutation(format!("Create composite '{final_name}'"), |p| {
+                    p.layout
+                        .create_composite_from_electrical(&sel, final_name, &hw_snap, &reg);
+                });
+            }
+        });
+    }
+
+    // Bulk & Sequential MIDI Assignment
+    let targets = app.ordered_bulk_midi_targets();
+    if !targets.is_empty() {
+        ui.add_space(8.0);
+        Frame::new()
+            .fill(BG_SURFACE)
+            .stroke(Stroke::new(1.0_f32, BORDER_HAIRLINE))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(6.0)
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "Bulk & Sequential MIDI ({} controls)",
+                        targets.len()
+                    ))
+                    .strong()
+                    .color(ACCENT_CYAN),
+                );
+                ui.add_space(2.0);
+
+                // Active Layer / Modifier target selector
+                ui.horizontal(|ui| {
+                    ui.label("Layer:");
+                    let active_layer = app.active_layer_id();
+                    let active_name = app
+                        .project
+                        .behaviour
+                        .layers
+                        .iter()
+                        .find(|l| l.id == active_layer)
+                        .map(|l| l.name.clone())
+                        .unwrap_or_else(|| "Main".to_owned());
+                    let layers_snap = app.project.behaviour.layers.clone();
+                    egui::ComboBox::from_id_salt("bulk_layer_cb")
+                        .selected_text(active_name)
+                        .width(95.0)
+                        .show_ui(ui, |ui| {
+                            for layer in &layers_snap {
+                                if ui
+                                    .selectable_label(active_layer == layer.id, &layer.name)
+                                    .clicked()
+                                {
+                                    app.engine.set_active_layer(layer.id.clone());
+                                }
+                            }
+                        });
+                    ui.label("Mod:");
+                    let cur_mod = app.engine.active_modifier().cloned();
+                    let mod_name = cur_mod
+                        .as_ref()
+                        .and_then(|mid| {
+                            app.project
+                                .behaviour
+                                .modifiers
+                                .iter()
+                                .find(|m| &m.id == mid)
+                                .map(|m| m.name.clone())
+                        })
+                        .unwrap_or_else(|| "None".to_owned());
+                    let mods_snap = app.project.behaviour.modifiers.clone();
+                    egui::ComboBox::from_id_salt("bulk_mod_cb")
+                        .selected_text(mod_name)
+                        .width(65.0)
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(cur_mod.is_none(), "None").clicked() {
+                                app.engine.active_modifiers.clear();
+                            }
+                            for m in &mods_snap {
+                                if ui
+                                    .selectable_label(cur_mod.as_ref() == Some(&m.id), &m.name)
+                                    .clicked()
+                                {
+                                    app.engine.active_modifiers.clear();
+                                    app.engine.active_modifiers.insert(m.id.clone());
+                                }
+                            }
+                        });
+                });
+
+                egui::Grid::new("bulk_midi_grid")
+                    .num_columns(2)
+                    .spacing([8.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label("Order");
+                        egui::ComboBox::from_id_salt("bulk_order_cb")
+                            .selected_text(app.bulk_midi.sort_order.label())
+                            .show_ui(ui, |ui| {
+                                for opt in [
+                                    BulkSortOrder::LeftToRight,
+                                    BulkSortOrder::TopToBottom,
+                                    BulkSortOrder::Reference,
+                                    BulkSortOrder::SelectionOrder,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut app.bulk_midi.sort_order,
+                                        opt,
+                                        opt.label(),
+                                    );
+                                }
+                            });
+                        ui.end_row();
+
+                        ui.label("Action");
+                        egui::ComboBox::from_id_salt("bulk_kind_cb")
+                            .selected_text(app.bulk_midi.kind.label())
+                            .show_ui(ui, |ui| {
+                                for opt in [
+                                    BulkMidiKind::Note,
+                                    BulkMidiKind::ControlChange,
+                                    BulkMidiKind::ProgramChange,
+                                    BulkMidiKind::Clear,
+                                ] {
+                                    ui.selectable_value(&mut app.bulk_midi.kind, opt, opt.label());
+                                }
+                            });
+                        ui.end_row();
+
+                        if app.bulk_midi.kind != BulkMidiKind::Clear {
+                            ui.label("Ch / Start / Step");
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::DragValue::new(&mut app.bulk_midi.channel)
+                                        .range(1..=16)
+                                        .prefix("Ch"),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut app.bulk_midi.start_number)
+                                        .range(0..=127)
+                                        .prefix("#"),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut app.bulk_midi.step)
+                                        .range(-12..=12)
+                                        .prefix("Δ"),
+                                );
+                            });
+                            ui.end_row();
+                        }
+
+                        match app.bulk_midi.kind {
+                            BulkMidiKind::Note => {
+                                ui.label("Vel / Mode");
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::DragValue::new(&mut app.bulk_midi.velocity)
+                                            .range(1..=127),
+                                    );
+                                    ui.selectable_value(
+                                        &mut app.bulk_midi.trigger_mode,
+                                        TriggerMode::Momentary,
+                                        "Mom",
+                                    );
+                                    ui.selectable_value(
+                                        &mut app.bulk_midi.trigger_mode,
+                                        TriggerMode::Toggle,
+                                        "Tog",
+                                    );
+                                });
+                                ui.end_row();
+                            }
+                            BulkMidiKind::ControlChange => {
+                                ui.label("Range / Mode");
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::DragValue::new(&mut app.bulk_midi.cc_min)
+                                            .range(0..=127),
+                                    );
+                                    ui.add(
+                                        egui::DragValue::new(&mut app.bulk_midi.cc_max)
+                                            .range(0..=127),
+                                    );
+                                    egui::ComboBox::from_id_salt("bulk_cc_mode")
+                                        .width(85.0)
+                                        .selected_text(format!("{:?}", app.bulk_midi.cc_mode))
+                                        .show_ui(ui, |ui| {
+                                            for m in [
+                                                CcMode::Absolute,
+                                                CcMode::RelativeTwosComp,
+                                                CcMode::RelativeBinaryOffset,
+                                                CcMode::MomentaryToggle,
+                                            ] {
+                                                ui.selectable_value(
+                                                    &mut app.bulk_midi.cc_mode,
+                                                    m,
+                                                    format!("{m:?}"),
+                                                );
+                                            }
+                                        });
+                                });
+                                ui.end_row();
+                            }
+                            _ => {}
+                        }
+                    });
+
+                if matches!(
+                    app.bulk_midi.kind,
+                    BulkMidiKind::Note | BulkMidiKind::ControlChange
+                ) {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(
+                            &mut app.bulk_midi.attach_feedback,
+                            "Match MIDI LED Feedback",
+                        );
+                        if app.bulk_midi.attach_feedback {
+                            ui.color_edit_button_srgb(&mut app.bulk_midi.fb_on_color);
+                            ui.color_edit_button_srgb(&mut app.bulk_midi.fb_off_color);
+                        }
+                    });
+                }
+
+                // Live sequence preview
+                let last_num = (app.bulk_midi.start_number as i32
+                    + (targets.len().saturating_sub(1)) as i32 * app.bulk_midi.step as i32)
+                    .clamp(0, 127);
+                let preview = match app.bulk_midi.kind {
+                    BulkMidiKind::Note => format!(
+                        "Ch {} Note {} → {} ({} → {})",
+                        app.bulk_midi.channel,
+                        app.bulk_midi.start_number,
+                        last_num,
+                        targets.first().map(|t| t.2.as_str()).unwrap_or(""),
+                        targets.last().map(|t| t.2.as_str()).unwrap_or("")
+                    ),
+                    BulkMidiKind::ControlChange => format!(
+                        "Ch {} CC {} → {} ({} → {})",
+                        app.bulk_midi.channel,
+                        app.bulk_midi.start_number,
+                        last_num,
+                        targets.first().map(|t| t.2.as_str()).unwrap_or(""),
+                        targets.last().map(|t| t.2.as_str()).unwrap_or("")
+                    ),
+                    BulkMidiKind::ProgramChange => format!(
+                        "Ch {} Prog {} → {}",
+                        app.bulk_midi.channel, app.bulk_midi.start_number, last_num
+                    ),
+                    BulkMidiKind::Clear => {
+                        format!("Remove {} binding(s) on active layer/mod", targets.len())
+                    }
+                };
+                ui.label(
+                    RichText::new(preview)
+                        .monospace()
+                        .size(10.0)
+                        .color(ACCENT_EMERALD),
+                );
+                let btn_col = if app.bulk_midi.kind == BulkMidiKind::Clear {
+                    ACCENT_ROSE
+                } else {
+                    ACCENT_CYAN
+                };
+                if ui
+                    .button(
+                        RichText::new(format!("Apply to {} Control(s)", targets.len()))
+                            .color(btn_col),
+                    )
+                    .clicked()
+                {
+                    app.apply_bulk_midi_assignment();
+                }
+            });
+    }
 
     ui.add_space(6.0);
     for id in app.selected_components.clone() {
@@ -508,20 +820,9 @@ fn show_single_component_inspector(app: &mut SomaticApp, ui: &mut Ui, cid: &Comp
                 );
             }
 
-            ui.horizontal(|ui| {
-                if ui.small_button("View Derived Hardware").clicked() {
-                    app.focus_tab(DockTab::Hardware);
-                }
-                if ui.small_button("Hardware Learn").clicked() {
-                    let slot = def
-                        .capabilities
-                        .first()
-                        .map(|c| c.id.clone())
-                        .unwrap_or_else(|| "main".to_owned());
-                    app.learn_session.start_listening(cid.clone(), slot);
-                    app.focus_tab(DockTab::Integrations);
-                }
-            });
+            if ui.small_button("View Derived Hardware").clicked() {
+                app.focus_tab(DockTab::Hardware);
+            }
         });
     }
 
@@ -958,14 +1259,59 @@ fn show_capability_midi_editor(
 
             ui.add_space(4.0);
             let mut has_fb = binding.feedback.is_some();
-            if ui.checkbox(&mut has_fb, "Bidirectional Feedback").changed() {
-                binding.feedback = if has_fb {
-                    Some(FeedbackRule::default())
-                } else {
-                    None
-                };
-                edited = true;
-            }
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut has_fb, "MIDI / LED Feedback").changed() {
+                    binding.feedback = if has_fb {
+                        let source = match &binding.action {
+                            MidiAction::Note { channel, note, .. } => {
+                                FeedbackSource::IncomingMidiNote {
+                                    channel: *channel,
+                                    note: *note,
+                                }
+                            }
+                            MidiAction::ControlChange { channel, cc, .. } => {
+                                FeedbackSource::IncomingMidiCc {
+                                    channel: *channel,
+                                    cc: *cc,
+                                }
+                            }
+                            _ => FeedbackSource::LocalControlValue,
+                        };
+                        Some(FeedbackRule {
+                            source,
+                            ..FeedbackRule::default()
+                        })
+                    } else {
+                        None
+                    };
+                    edited = true;
+                }
+                if has_fb
+                    && ui
+                        .small_button("Match Action")
+                        .on_hover_text("Sync feedback channel & note/CC with outgoing MIDI action")
+                        .clicked()
+                    && let Some(ref mut fb) = binding.feedback
+                {
+                    match &binding.action {
+                        MidiAction::Note { channel, note, .. } => {
+                            fb.source = FeedbackSource::IncomingMidiNote {
+                                channel: *channel,
+                                note: *note,
+                            };
+                            edited = true;
+                        }
+                        MidiAction::ControlChange { channel, cc, .. } => {
+                            fb.source = FeedbackSource::IncomingMidiCc {
+                                channel: *channel,
+                                cc: *cc,
+                            };
+                            edited = true;
+                        }
+                        _ => {}
+                    }
+                }
+            });
             if let Some(ref mut fb) = binding.feedback {
                 ui.horizontal(|ui| {
                     ui.label("On");
@@ -993,17 +1339,24 @@ fn show_capability_midi_editor(
                                 .selectable_label(src_lbl == "MIDI CC", "Incoming CC")
                                 .clicked()
                             {
-                                fb.source = FeedbackSource::IncomingMidiCc { channel: 1, cc: 16 };
+                                let (ch, cc) = match &binding.action {
+                                    MidiAction::ControlChange { channel, cc, .. } => {
+                                        (*channel, *cc)
+                                    }
+                                    _ => (1, 16),
+                                };
+                                fb.source = FeedbackSource::IncomingMidiCc { channel: ch, cc };
                                 edited = true;
                             }
                             if ui
                                 .selectable_label(src_lbl == "MIDI Note", "Incoming Note")
                                 .clicked()
                             {
-                                fb.source = FeedbackSource::IncomingMidiNote {
-                                    channel: 10,
-                                    note: 36,
+                                let (ch, note) = match &binding.action {
+                                    MidiAction::Note { channel, note, .. } => (*channel, *note),
+                                    _ => (1, 36),
                                 };
+                                fb.source = FeedbackSource::IncomingMidiNote { channel: ch, note };
                                 edited = true;
                             }
                             if ui
@@ -1016,6 +1369,31 @@ fn show_capability_midi_editor(
                         });
                 });
 
+                // Editable Channel & Note/CC parameters for Incoming MIDI Feedback!
+                match &mut fb.source {
+                    FeedbackSource::IncomingMidiCc { channel, cc } => {
+                        ui.horizontal(|ui| {
+                            ui.label("Rx Ch");
+                            edited |= ui
+                                .add(egui::DragValue::new(channel).range(1..=16))
+                                .changed();
+                            ui.label("CC");
+                            edited |= ui.add(egui::DragValue::new(cc).range(0..=127)).changed();
+                        });
+                    }
+                    FeedbackSource::IncomingMidiNote { channel, note } => {
+                        ui.horizontal(|ui| {
+                            ui.label("Rx Ch");
+                            edited |= ui
+                                .add(egui::DragValue::new(channel).range(1..=16))
+                                .changed();
+                            ui.label("Note");
+                            edited |= ui.add(egui::DragValue::new(note).range(0..=127)).changed();
+                        });
+                    }
+                    _ => {}
+                }
+
                 let mode_lbl = match fb.target_mode {
                     FeedbackTargetMode::LedBrightness => "LED Brightness",
                     FeedbackTargetMode::LedColorSwitch => "LED Color Switch",
@@ -1023,6 +1401,13 @@ fn show_capability_midi_editor(
                     FeedbackTargetMode::DisplayReadout { .. } => "Display Readout",
                     FeedbackTargetMode::TriggerSpatialEffect { .. } => "Trigger Spatial FX",
                 };
+                let effects_snap: Vec<_> = app
+                    .project
+                    .runtime
+                    .effects
+                    .iter()
+                    .map(|e| (e.id.clone(), e.name.clone()))
+                    .collect();
                 egui::ComboBox::from_id_salt(("fb_mode", cid, slot_id))
                     .selected_text(mode_lbl)
                     .show_ui(ui, |ui| {
@@ -1047,7 +1432,38 @@ fn show_capability_midi_editor(
                             fb.target_mode = FeedbackTargetMode::EncoderRingMeter;
                             edited = true;
                         }
+                        if let Some((first_eid, _)) = effects_snap.first()
+                            && ui
+                                .selectable_label(
+                                    mode_lbl == "Trigger Spatial FX",
+                                    "Trigger Spatial FX",
+                                )
+                                .clicked()
+                        {
+                            fb.target_mode = FeedbackTargetMode::TriggerSpatialEffect {
+                                effect_id: first_eid.clone(),
+                            };
+                            edited = true;
+                        }
                     });
+                if let FeedbackTargetMode::TriggerSpatialEffect { ref mut effect_id } =
+                    fb.target_mode
+                {
+                    let fx_name = effects_snap
+                        .iter()
+                        .find(|(id, _)| id == effect_id)
+                        .map(|(_, n)| n.as_str())
+                        .unwrap_or("Select FX");
+                    egui::ComboBox::from_id_salt(("fb_fx_id", cid, slot_id))
+                        .selected_text(fx_name)
+                        .show_ui(ui, |ui| {
+                            for (eid, ename) in &effects_snap {
+                                if ui.selectable_value(effect_id, eid.clone(), ename).changed() {
+                                    edited = true;
+                                }
+                            }
+                        });
+                }
             }
 
             if edited {

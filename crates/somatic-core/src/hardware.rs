@@ -369,6 +369,9 @@ pub struct DerivedEncoder {
     pub channel_a: DerivedSignalSource,
     pub channel_b: DerivedSignalSource,
     pub push_switch: Option<DerivedSignalSource>,
+    /// Polarity of the optional push switch (`Some(true)` = active-low to GND, `Some(false)` = active-high from power rail).
+    #[serde(default)]
+    pub push_active_low: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -605,7 +608,14 @@ impl DerivedTopology {
                 let sw = enc
                     .push_switch
                     .as_ref()
-                    .map(|s| format!(", SW={}", s.summary()))
+                    .map(|s| {
+                        let pol = match enc.push_active_low {
+                            Some(true) => " active-low",
+                            Some(false) => " active-high",
+                            None => "",
+                        };
+                        format!(", SW={}{pol}", s.summary())
+                    })
                     .unwrap_or_default();
                 lines.push(format!(
                     "ENCODER A={}, B={}{}",
@@ -628,9 +638,14 @@ impl DerivedTopology {
         for drv in &self.pwm_led_drivers {
             for out in &drv.outputs {
                 if &out.component_id == id {
+                    let ch_lbl = out
+                        .channel_label
+                        .as_deref()
+                        .map(|c| format!(" [{c}]"))
+                        .unwrap_or_default();
                     lines.push(format!(
-                        "{} {}.OUT{} ({})",
-                        drv.model, out.chip_ref, out.channel, drv.id
+                        "{} {}.OUT{}{} ({})",
+                        drv.model, out.chip_ref, out.channel, ch_lbl, drv.id
                     ));
                 }
             }

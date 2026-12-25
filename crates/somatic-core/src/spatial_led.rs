@@ -1,6 +1,7 @@
 use crate::behaviour::{FeedbackSource, FeedbackTargetMode};
 use crate::engine::ControllerEngine;
 use crate::geometry::Vec2Mm;
+use crate::hardware::{DerivedSignalSource, DerivedTopology};
 use crate::ids::{ComponentId, EffectId};
 use crate::library::{ComponentRegistry, LedColorMode};
 use crate::project::SomaticProject;
@@ -63,14 +64,79 @@ impl SpatialLedRuntimeState {
     }
 }
 
+/// Resolved electrical output address for an evaluated LED emitter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EvaluatedLedAddress {
+    AddressablePixel {
+        chain_id: String,
+        pixel_index: usize,
+    },
+    PwmRgbChannels {
+        driver_id: String,
+        chip_ref: String,
+        r_channel: u8,
+        g_channel: u8,
+        b_channel: u8,
+    },
+    PwmMonoChannel {
+        driver_id: String,
+        chip_ref: String,
+        channel: u8,
+    },
+    ShiftRegOutput {
+        chain_id: String,
+        chip_ref: String,
+        bit_index: usize,
+    },
+    DirectGpio {
+        mcu_ref: String,
+        gpio_name: String,
+    },
+    Unmapped,
+}
+
+impl EvaluatedLedAddress {
+    pub fn summary(&self) -> String {
+        match self {
+            Self::AddressablePixel {
+                chain_id,
+                pixel_index,
+            } => format!("{chain_id}[#{pixel_index}]"),
+            Self::PwmRgbChannels {
+                chip_ref,
+                r_channel,
+                g_channel,
+                b_channel,
+                ..
+            } => format!("{chip_ref} R:OUT{r_channel} G:OUT{g_channel} B:OUT{b_channel}"),
+            Self::PwmMonoChannel {
+                chip_ref, channel, ..
+            } => format!("{chip_ref}.OUT{channel}"),
+            Self::ShiftRegOutput {
+                chip_ref,
+                bit_index,
+                ..
+            } => format!("{chip_ref}[out bit {bit_index}]"),
+            Self::DirectGpio { mcu_ref, gpio_name } => format!("{mcu_ref}.{gpio_name}"),
+            Self::Unmapped => "Unmapped".to_owned(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct EvaluatedLed {
     pub component_id: ComponentId,
     pub slot_id: String,
     pub world_pos_mm: Vec2Mm,
     pub radius_mm: f32,
+    pub color_mode: LedColorMode,
     pub color: [u8; 3],
     pub intensity: f32,
+    /// Scalar brightness (`0.0..=1.0`) for monochrome LEDs (or max channel for RGB).
+    pub mono_level: f32,
+    /// 12-bit PWM output values (`0..=4095`) suitable for TLC5947 or high-resolution PWM drivers.
+    pub pwm_12bit: [u16; 3],
+    pub hardware_address: EvaluatedLedAddress,
 }
 
 pub struct SpatialLedEngine;
@@ -78,6 +144,16 @@ pub struct SpatialLedEngine;
 impl SpatialLedEngine {
     pub fn evaluate(
         project: &SomaticProject,
+        registry: &ComponentRegistry,
+        led_state: &SpatialLedRuntimeState,
+        engine: &ControllerEngine,
+    ) -> Vec<EvaluatedLed> {
+        Self::evaluate_with_topology(project, None, registry, led_state, engine)
+    }
+
+    pub fn evaluate_with_topology(
+        project: &SomaticProject,
+        derived: Option<&DerivedTopology>,
         registry: &ComponentRegistry,
         led_state: &SpatialLedRuntimeState,
         engine: &ControllerEngine,
@@ -187,9 +263,15 @@ impl SpatialLedEngine {
                         accum = blend_rgb(accum, c, 0.85, BlendMode::Alpha);
                     }
                     FeedbackTargetMode::EncoderRingMeter => {
-                        let (ring_idx, ring_total) = led_index_in_composite.unwrap_or((0, 1));
-                        let threshold = (ring_idx as f32 + 0.5) / ring_total as f32;
-                        let lit = ((value - threshold + 0.3) / 0.3).clamp(0.0, 1.0);
+                        let lit = if let Some((ring_idx, ring_total)) = led_index_in_composite
+                            && ring_total > 1
+                        {
+                            let threshold = (ring_idx as f32 + 0.5) / ring_total as f32;
+                            ((value - threshold + 0.3) / 0.3).clamp(0.0, 1.0)
+                        } else {
+                            // Single integrated RGB encoder LED (e.g. PEL12T): proportional brightness
+                            value.clamp(0.0, 1.0)
+                        };
                         if lit > 0.01 {
                             let c = rgb_u8_to_f32(fb.on_color);
                             accum = blend_rgb(accum, c, lit, BlendMode::Add);
@@ -200,37 +282,143 @@ impl SpatialLedEngine {
                 }
             }
 
-            let final_rgb = if emitter.color_mode == LedColorMode::Monochrome {
-                let lum = (0.299 * accum[0] + 0.587 * accum[1] + 0.114 * accum[2]).clamp(0.0, 1.0);
+            let (final_rgb, mono_level, pwm_12bit) = if emitter.color_mode
+                == LedColorMode::Monochrome
+            {
+                let lum = ((0.299 * accum[0] + 0.587 * accum[1] + 0.114 * accum[2]) * brightness)
+                    .clamp(0.0, 1.0);
                 let tint = rgb_u8_to_f32(emitter.fixed_color.unwrap_or([255, 180, 50]));
-                [tint[0] * lum, tint[1] * lum, tint[2] * lum]
+                let pwm = (lum * 4095.0).round() as u16;
+                (
+                    [tint[0] * lum, tint[1] * lum, tint[2] * lum],
+                    lum,
+                    [pwm, pwm, pwm],
+                )
             } else {
-                accum
+                let s = [
+                    (accum[0] * brightness).clamp(0.0, 1.0),
+                    (accum[1] * brightness).clamp(0.0, 1.0),
+                    (accum[2] * brightness).clamp(0.0, 1.0),
+                ];
+                let max_c = s[0].max(s[1]).max(s[2]);
+                (
+                    s,
+                    max_c,
+                    [
+                        (s[0] * 4095.0).round() as u16,
+                        (s[1] * 4095.0).round() as u16,
+                        (s[2] * 4095.0).round() as u16,
+                    ],
+                )
             };
 
-            let scaled = [
-                (final_rgb[0] * brightness).clamp(0.0, 1.0),
-                (final_rgb[1] * brightness).clamp(0.0, 1.0),
-                (final_rgb[2] * brightness).clamp(0.0, 1.0),
-            ];
-            let intensity = scaled[0].max(scaled[1]).max(scaled[2]);
+            let intensity = final_rgb[0].max(final_rgb[1]).max(final_rgb[2]);
+            let hardware_address = derived
+                .map(|d| resolve_hardware_led_address(&emitter.component_id, d))
+                .unwrap_or(EvaluatedLedAddress::Unmapped);
 
             results.push(EvaluatedLed {
                 component_id: emitter.component_id,
                 slot_id: emitter.slot_id,
                 world_pos_mm: emitter.world_pos_mm,
                 radius_mm: emitter.radius_mm,
+                color_mode: emitter.color_mode,
                 color: [
-                    (scaled[0] * 255.0).round() as u8,
-                    (scaled[1] * 255.0).round() as u8,
-                    (scaled[2] * 255.0).round() as u8,
+                    (final_rgb[0] * 255.0).round() as u8,
+                    (final_rgb[1] * 255.0).round() as u8,
+                    (final_rgb[2] * 255.0).round() as u8,
                 ],
                 intensity,
+                mono_level,
+                pwm_12bit,
+                hardware_address,
             });
         }
 
         results
     }
+}
+
+fn resolve_hardware_led_address(
+    component_id: &ComponentId,
+    derived: &DerivedTopology,
+) -> EvaluatedLedAddress {
+    for chain in &derived.led_chains {
+        for px in &chain.pixels {
+            if &px.component_id == component_id {
+                return EvaluatedLedAddress::AddressablePixel {
+                    chain_id: chain.id.clone(),
+                    pixel_index: px.pixel_index,
+                };
+            }
+        }
+    }
+    for drv in &derived.pwm_led_drivers {
+        let mut r_ch = None;
+        let mut g_ch = None;
+        let mut b_ch = None;
+        let mut mono_ch = None;
+        let mut chip_ref = None;
+        for out in &drv.outputs {
+            if &out.component_id == component_id {
+                chip_ref = Some(out.chip_ref.clone());
+                match out.channel_label.as_deref() {
+                    Some("R") => r_ch = Some(out.channel),
+                    Some("G") => g_ch = Some(out.channel),
+                    Some("B") => b_ch = Some(out.channel),
+                    _ => mono_ch = Some(out.channel),
+                }
+            }
+        }
+        if let (Some(c_ref), Some(r), Some(g), Some(b)) = (chip_ref.clone(), r_ch, g_ch, b_ch) {
+            return EvaluatedLedAddress::PwmRgbChannels {
+                driver_id: drv.id.clone(),
+                chip_ref: c_ref,
+                r_channel: r,
+                g_channel: g,
+                b_channel: b,
+            };
+        }
+        if let (Some(c_ref), Some(ch)) = (chip_ref, mono_ch.or(r_ch).or(g_ch).or(b_ch)) {
+            return EvaluatedLedAddress::PwmMonoChannel {
+                driver_id: drv.id.clone(),
+                chip_ref: c_ref,
+                channel: ch,
+            };
+        }
+    }
+    for led in &derived.direct_leds {
+        if &led.component_id == component_id {
+            return match &led.source {
+                DerivedSignalSource::ShiftRegisterOutBit {
+                    chain_id,
+                    chip_ref,
+                    bit_index,
+                } => EvaluatedLedAddress::ShiftRegOutput {
+                    chain_id: chain_id.clone(),
+                    chip_ref: chip_ref.clone(),
+                    bit_index: *bit_index,
+                },
+                DerivedSignalSource::McuGpio {
+                    mcu_ref, gpio_name, ..
+                } => EvaluatedLedAddress::DirectGpio {
+                    mcu_ref: mcu_ref.clone(),
+                    gpio_name: gpio_name.clone(),
+                },
+                DerivedSignalSource::PwmDriverChannel {
+                    driver_id,
+                    chip_ref,
+                    channel,
+                } => EvaluatedLedAddress::PwmMonoChannel {
+                    driver_id: driver_id.clone(),
+                    chip_ref: chip_ref.clone(),
+                    channel: *channel,
+                },
+                _ => EvaluatedLedAddress::Unmapped,
+            };
+        }
+    }
+    EvaluatedLedAddress::Unmapped
 }
 
 fn evaluate_effect_at(
@@ -366,6 +554,18 @@ fn evaluate_effect_at(
             let mut accum = [0.0f32; 3];
             let mut max_a = 0.0f32;
             for trig in &state.triggers {
+                if let Some(ref te) = trig.target_effect
+                    && te != &effect.id
+                {
+                    continue;
+                }
+                if let EffectTrigger::OnComponentActuated {
+                    component_id: Some(ref cid),
+                } = effect.trigger
+                    && trig.source_component.as_ref() != Some(cid)
+                {
+                    continue;
+                }
                 let age = state.time_sec - trig.started_at_sec;
                 if age < 0.0 {
                     continue;

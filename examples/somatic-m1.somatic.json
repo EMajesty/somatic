@@ -4,8 +4,8 @@
     "name": "Somatic M1 — RP2040 Hybrid Performance Controller",
     "author": "Somatic Reference Design (somati.cc)",
     "description": "Imported via kicad-cli from hierarchical KiCad schematics (somatic-m1.kicad_sch + repeated channel_strip.kicad_sch + 2 PCB assemblies). Demonstrates RP2040 Pico, repeated hierarchical channel strips, 2x2 diode switch matrix, 74HC165 input SR, 74HC595 output SR, CD74HC4067 analog mux, TLC5947 PWM LED driver, FSR velocity pads, SK6812 RGB chain, and I2C SSD1306 OLED.",
-    "created_at": "2026-12-25T16:02:37.838278164Z",
-    "updated_at": "2026-12-25T16:02:37.838278164Z",
+    "created_at": "2026-12-25T19:41:10.392195589Z",
+    "updated_at": "2026-12-25T19:41:10.392195589Z",
     "tags": [
       "kicad",
       "rp2040",
@@ -27,7 +27,7 @@
             {
               "path": "examples/kicad/somatic-m1/somatic-m1.kicad_sch",
               "importer": "kicad-cli sch export netlist",
-              "imported_at": "2026-12-25T16:02:37.838026314Z",
+              "imported_at": "2026-12-25T19:41:10.391975087Z",
               "title": "Somatic M1 — RP2040 Hybrid Performance Controller",
               "revision": "2.0",
               "tool_version": "Eeschema 10.0.4",
@@ -6270,7 +6270,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_78048df8",
+        "group_id": "grp_9c5b871f",
         "notes": ""
       },
       {
@@ -6333,7 +6333,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_78048df8",
+        "group_id": "grp_9c5b871f",
         "notes": ""
       },
       {
@@ -6501,7 +6501,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_b5ddbf66",
+        "group_id": "grp_1ee97f3c",
         "notes": ""
       },
       {
@@ -6543,7 +6543,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_b5ddbf66",
+        "group_id": "grp_1ee97f3c",
         "notes": ""
       },
       {
@@ -6585,7 +6585,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_1fa2eb25",
+        "group_id": "grp_ed919edd",
         "notes": ""
       },
       {
@@ -6606,7 +6606,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_1fa2eb25",
+        "group_id": "grp_ed919edd",
         "notes": ""
       },
       {
@@ -6627,7 +6627,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_1fa2eb25",
+        "group_id": "grp_ed919edd",
         "notes": ""
       },
       {
@@ -6648,7 +6648,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_1fa2eb25",
+        "group_id": "grp_ed919edd",
         "notes": ""
       },
       {
@@ -6669,7 +6669,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_791ece79",
+        "group_id": "grp_2f8fffcd",
         "notes": ""
       },
       {
@@ -6690,7 +6690,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_791ece79",
+        "group_id": "grp_2f8fffcd",
         "notes": ""
       },
       {
@@ -6711,7 +6711,7 @@
           "local_rot_deg": 0.0
         },
         "locked": false,
-        "group_id": "grp_791ece79",
+        "group_id": "grp_2f8fffcd",
         "notes": ""
       }
     ],
@@ -6762,7 +6762,7 @@
     ],
     "groups": [
       {
-        "id": "grp_78048df8",
+        "id": "grp_9c5b871f",
         "name": "Channel Strip Encoders",
         "color": [
           78,
@@ -6771,7 +6771,7 @@
         ]
       },
       {
-        "id": "grp_b5ddbf66",
+        "id": "grp_1ee97f3c",
         "name": "Velocity FSR Pads",
         "color": [
           244,
@@ -6780,7 +6780,7 @@
         ]
       },
       {
-        "id": "grp_1fa2eb25",
+        "id": "grp_ed919edd",
         "name": "2x2 Diode Switch Matrix",
         "color": [
           82,
@@ -6789,7 +6789,7 @@
         ]
       },
       {
-        "id": "grp_791ece79",
+        "id": "grp_2f8fffcd",
         "name": "Analog Wing",
         "color": [
           231,

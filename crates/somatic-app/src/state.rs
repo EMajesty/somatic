@@ -1,16 +1,19 @@
 use egui_dock::{DockState, NodeIndex};
 use somatic_core::{
-    BoardDesignId, BoardInstanceId, ComponentId, ComponentRegistry, ControllerEngine,
-    ControllerOutput, DerivedTopology, EngineMidiEvent, HardwareEvent, HarnessPinMapping, History,
-    LayerId, PcbImportPlan, ResolvedSystemHardware, SchematicReimportPlan, SomaticProject,
-    SpatialLedRuntimeState, ValidationReport, Vec2Mm, apply_pcb_import, apply_schematic_reimport,
+    BoardDesignId, BoardInstanceId, CapabilityKind, CcMode, ComponentBinding, ComponentId,
+    ComponentRegistry, ControllerEngine, ControllerOutput, DerivedTopology, EngineMidiEvent,
+    FeedbackRule, FeedbackSource, FeedbackTargetMode, HardwareEvent, HarnessPinMapping, History,
+    LayerId, MidiAction, PcbImportPlan, ResolvedSystemHardware, SchematicReimportPlan,
+    SomaticProject, SpatialLedRuntimeState, TriggerMode, ValidationReport, Vec2Mm,
+    apply_pcb_import, apply_schematic_reimport, plan_pcb_import, plan_schematic_reimport,
     validate_project,
 };
-use somatic_integrations::HardwareLearnSession;
-use somatic_kicad::{KicadCli, build_kicad_example_project};
+use somatic_kicad::{
+    KicadCli, build_kicad_example_project, import_pcb_path, import_schematic_path,
+};
 use somatic_midi::{MidiManager, MidiMessage};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DockTab {
@@ -21,20 +24,18 @@ pub enum DockTab {
     SpatialLed,
     Diagnostics,
     MidiMonitor,
-    Integrations,
 }
 
 impl DockTab {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Components => "Imported Components",
+            Self::Components => "Boards & Parts",
             Self::Canvas => "Surface Layout",
             Self::Hardware => "Derived Hardware",
             Self::Inspector => "Inspector",
             Self::SpatialLed => "Spatial LED FX",
             Self::Diagnostics => "Diagnostics & ERC",
             Self::MidiMonitor => "MIDI Monitor",
-            Self::Integrations => "IR & Learn",
         }
     }
 }
@@ -63,6 +64,11 @@ pub enum CanvasDragState {
         start_pointer_mm: Vec2Mm,
         initial_positions: BTreeMap<ComponentId, Vec2Mm>,
     },
+    MovingBoardInstance {
+        instance_id: BoardInstanceId,
+        start_pointer_mm: Vec2Mm,
+        initial_origin_mm: Vec2Mm,
+    },
     SimulatingAnalog {
         component_id: ComponentId,
         slot_id: String,
@@ -72,8 +78,10 @@ pub enum CanvasDragState {
     SimulatingEncoder {
         component_id: ComponentId,
         slot_id: String,
+        push_slot_id: Option<String>,
         last_screen_y: f32,
         accum_px: f32,
+        total_drag_px: f32,
     },
     SimulatingPress {
         component_id: ComponentId,
@@ -86,10 +94,12 @@ pub enum CanvasDragState {
 pub struct CanvasViewport {
     pub pan_mm: Vec2Mm,
     pub zoom_px_per_mm: f32,
+    pub move_boards_tool: bool,
     pub show_pcb_assemblies: bool,
     pub show_pcb_ics: bool,
     pub show_led_preview: bool,
     pub show_labels: bool,
+    pub show_midi_badges: bool,
     pub show_groups: bool,
     pub show_composites: bool,
     pub show_dimensions: bool,
@@ -104,10 +114,12 @@ impl Default for CanvasViewport {
         Self {
             pan_mm: Vec2Mm::new(-16.0, -16.0),
             zoom_px_per_mm: 3.1,
+            move_boards_tool: false,
             show_pcb_assemblies: true,
             show_pcb_ics: true,
             show_led_preview: true,
             show_labels: true,
+            show_midi_badges: true,
             show_groups: true,
             show_composites: true,
             show_dimensions: true,
@@ -129,6 +141,108 @@ pub struct HarnessDraft {
     pub reversed: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BulkSortOrder {
+    LeftToRight,
+    TopToBottom,
+    Reference,
+    SelectionOrder,
+}
+
+impl BulkSortOrder {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::LeftToRight => "Left → Right (X)",
+            Self::TopToBottom => "Top → Bottom (Y)",
+            Self::Reference => "Reference (Ref)",
+            Self::SelectionOrder => "Selection Order",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BulkMidiKind {
+    Note,
+    ControlChange,
+    ProgramChange,
+    Clear,
+}
+
+impl BulkMidiKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Note => "Sequential MIDI Notes",
+            Self::ControlChange => "Sequential Control Change (CC)",
+            Self::ProgramChange => "Sequential Program Change",
+            Self::Clear => "Clear Bindings",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BulkMidiDraft {
+    pub sort_order: BulkSortOrder,
+    pub kind: BulkMidiKind,
+    pub channel: u8,
+    pub start_number: u8,
+    pub step: i8,
+    pub velocity: u8,
+    pub cc_min: u8,
+    pub cc_max: u8,
+    pub trigger_mode: TriggerMode,
+    pub cc_mode: CcMode,
+    pub attach_feedback: bool,
+    pub fb_on_color: [u8; 3],
+    pub fb_off_color: [u8; 3],
+}
+
+impl Default for BulkMidiDraft {
+    fn default() -> Self {
+        Self {
+            sort_order: BulkSortOrder::LeftToRight,
+            kind: BulkMidiKind::Note,
+            channel: 1,
+            start_number: 36,
+            step: 1,
+            velocity: 100,
+            cc_min: 0,
+            cc_max: 127,
+            trigger_mode: TriggerMode::Momentary,
+            cc_mode: CcMode::Absolute,
+            attach_feedback: false,
+            fb_on_color: [56, 220, 160],
+            fb_off_color: [16, 24, 34],
+        }
+    }
+}
+
+pub const SIM_KEY_LAYOUT: &[(egui::Key, &str)] = &[
+    (egui::Key::Z, "Z"),
+    (egui::Key::X, "X"),
+    (egui::Key::C, "C"),
+    (egui::Key::V, "V"),
+    (egui::Key::B, "B"),
+    (egui::Key::N, "N"),
+    (egui::Key::M, "M"),
+    (egui::Key::Comma, ","),
+    (egui::Key::A, "A"),
+    (egui::Key::S, "S"),
+    (egui::Key::D, "D"),
+    (egui::Key::F, "F"),
+    (egui::Key::G, "G"),
+    (egui::Key::H, "H"),
+    (egui::Key::J, "J"),
+    (egui::Key::K, "K"),
+    (egui::Key::Q, "Q"),
+    (egui::Key::W, "W"),
+    (egui::Key::E, "E"),
+    (egui::Key::R, "R"),
+    (egui::Key::T, "T"),
+    (egui::Key::Y, "Y"),
+    (egui::Key::U, "U"),
+    (egui::Key::I, "I"),
+];
+
 pub struct SomaticApp {
     pub project: SomaticProject,
     pub registry: ComponentRegistry,
@@ -146,9 +260,14 @@ pub struct SomaticApp {
     pub selected_components: Vec<ComponentId>,
     pub selected_board_design: Option<BoardDesignId>,
     pub harness_draft: HarnessDraft,
+    pub bulk_midi: BulkMidiDraft,
+
     pub engine: ControllerEngine,
     pub led_runtime: SpatialLedRuntimeState,
     pub selected_effect: Option<somatic_core::EffectId>,
+
+    pub sim_keyboard_enabled: bool,
+    pub held_sim_keys: BTreeMap<egui::Key, (ComponentId, String, bool)>,
 
     pub browser_search: String,
     pub browser_show_passives: bool,
@@ -171,13 +290,17 @@ pub struct SomaticApp {
     pub midi_test_note: u8,
     pub midi_test_cc: u8,
     pub midi_test_val: u8,
+    pub midi_test_as_incoming: bool,
     pub last_midi_summary: String,
-
-    pub learn_session: HardwareLearnSession,
-    pub ir_preview_cache: Option<String>,
 
     pub status_banner: Option<String>,
     pub last_frame_time: Option<f64>,
+}
+
+impl Default for SomaticApp {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SomaticApp {
@@ -191,7 +314,6 @@ impl SomaticApp {
         let selected_board_design = project.system.designs.first().map(|d| d.id.clone());
 
         let mut engine = ControllerEngine::new(default_layer);
-        // Seed continuous control visual defaults
         for (ref_name, val) in [
             ("ENC1", 0.55f32),
             ("ENC2", 0.35),
@@ -225,13 +347,13 @@ impl SomaticApp {
             viewport: CanvasViewport::default(),
             selected_components: initial_sel,
             selected_board_design,
-            harness_draft: HarnessDraft {
-                name: "Ribbon Cable".to_owned(),
-                ..Default::default()
-            },
+            harness_draft: HarnessDraft::default(),
+            bulk_midi: BulkMidiDraft::default(),
             engine,
             led_runtime: SpatialLedRuntimeState::default(),
             selected_effect,
+            sim_keyboard_enabled: true,
+            held_sim_keys: BTreeMap::new(),
             browser_search: String::new(),
             browser_show_passives: false,
             dragging_unplaced_id: None,
@@ -250,11 +372,10 @@ impl SomaticApp {
             midi_test_note: 36,
             midi_test_cc: 16,
             midi_test_val: 96,
+            midi_test_as_incoming: false,
             last_midi_summary: "Ready".to_owned(),
-            learn_session: HardwareLearnSession::default(),
-            ir_preview_cache: None,
             status_banner: Some(
-                "Loaded reference KiCad project: Somatic M1 (RP2040 + 74HC165 + WS2812B + 2 PCBs)"
+                "Loaded Somatic M1 — press 2 for Simulate mode or File → New Blank Project"
                     .to_owned(),
             ),
             last_frame_time: None,
@@ -278,7 +399,6 @@ impl SomaticApp {
     pub fn record_edit(&mut self, label: impl Into<String>, before: SomaticProject) {
         self.history.push(label, before);
         self.dirty = true;
-        self.ir_preview_cache = None;
         self.revalidate();
     }
 
@@ -298,7 +418,6 @@ impl SomaticApp {
         if let Some(prev) = self.history.undo(self.project.clone()) {
             self.project = prev;
             self.dirty = true;
-            self.ir_preview_cache = None;
             self.revalidate();
             self.status_banner = Some("Undo applied".to_owned());
         }
@@ -308,24 +427,133 @@ impl SomaticApp {
         if let Some(next) = self.history.redo(self.project.clone()) {
             self.project = next;
             self.dirty = true;
-            self.ir_preview_cache = None;
             self.revalidate();
             self.status_banner = Some("Redo applied".to_owned());
         }
     }
 
+    pub fn set_workspace_mode(&mut self, mode: WorkspaceMode) {
+        if self.workspace_mode == mode {
+            return;
+        }
+        if self.workspace_mode == WorkspaceMode::Simulate {
+            self.release_all_simulation_inputs();
+        }
+        self.workspace_mode = mode;
+        self.viewport.drag = CanvasDragState::None;
+    }
+
+    pub fn release_all_simulation_inputs(&mut self) {
+        let keys: Vec<_> = std::mem::take(&mut self.held_sim_keys)
+            .into_values()
+            .collect();
+        for (cid, slot, is_pressure) in keys {
+            if is_pressure {
+                self.dispatch_engine_event(HardwareEvent::PressureChange {
+                    component_id: cid,
+                    slot_id: slot,
+                    force: 0.0,
+                });
+            } else {
+                self.dispatch_engine_event(HardwareEvent::DigitalChange {
+                    component_id: cid,
+                    slot_id: slot,
+                    pressed: false,
+                });
+            }
+        }
+        if let CanvasDragState::SimulatingPress {
+            component_id,
+            slot_id,
+            is_pressure,
+        } = self.viewport.drag.clone()
+        {
+            if is_pressure {
+                self.dispatch_engine_event(HardwareEvent::PressureChange {
+                    component_id,
+                    slot_id,
+                    force: 0.0,
+                });
+            } else {
+                self.dispatch_engine_event(HardwareEvent::DigitalChange {
+                    component_id,
+                    slot_id,
+                    pressed: false,
+                });
+            }
+            self.viewport.drag = CanvasDragState::None;
+        }
+        let outputs = self.engine.release_all_inputs();
+        self.handle_engine_outputs(outputs);
+    }
+
+    pub fn panic_all_notes_off(&mut self) {
+        self.release_all_simulation_inputs();
+        self.midi.send_all_notes_off();
+        self.last_midi_summary = "All Notes Off (Panic)".to_owned();
+        self.status_banner =
+            Some("Released all active controls & sent MIDI All Notes Off".to_owned());
+    }
+
     pub fn load_project(&mut self, project: SomaticProject, path: Option<PathBuf>) {
+        self.release_all_simulation_inputs();
         self.project = project;
         self.history.clear();
         self.current_file = path;
         self.dirty = false;
         self.selected_components.clear();
+        self.harness_draft = HarnessDraft::default();
         self.engine =
             ControllerEngine::new(self.project.runtime.device_prefs.default_layer.clone());
         self.selected_effect = self.project.runtime.effects.first().map(|e| e.id.clone());
         self.viewport.fit_requested = true;
-        self.ir_preview_cache = None;
         self.revalidate();
+    }
+
+    /// Plan a schematic import/reimport from a filesystem path for an optional target board design.
+    pub fn stage_schematic_import(
+        &mut self,
+        path: &Path,
+        target_design: Option<BoardDesignId>,
+    ) -> Result<(), String> {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("board")
+            .to_owned();
+        let design_id = target_design.unwrap_or_else(|| {
+            let slug: String = stem
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            BoardDesignId::new(format!("brd_{slug}"))
+        });
+        let design_name = self
+            .project
+            .system
+            .design(&design_id)
+            .map(|d| d.name.clone())
+            .unwrap_or(stem);
+        let hw = import_schematic_path(path, &self.registry)
+            .map_err(|e| format!("KiCad schematic import failed: {e}"))?;
+        let plan =
+            plan_schematic_reimport(&self.project, design_id, design_name, hw, &self.registry);
+        self.pending_schematic_reimport = Some(plan);
+        Ok(())
+    }
+
+    /// Plan an optional PCB import from a filesystem path onto a specific board design.
+    pub fn stage_pcb_import(
+        &mut self,
+        path: &Path,
+        target_design: BoardDesignId,
+    ) -> Result<(), String> {
+        let template = import_pcb_path(path, Vec2Mm::ZERO)
+            .map_err(|e| format!("KiCad PCB import failed: {e}"))?;
+        let plan = plan_pcb_import(&self.project, &target_design, template, &self.registry);
+        self.pending_pcb_import = Some((plan, false));
+        Ok(())
     }
 
     pub fn commit_schematic_reimport(&mut self, plan: SchematicReimportPlan) {
@@ -349,8 +577,12 @@ impl SomaticApp {
     pub fn commit_pcb_import(&mut self, plan: PcbImportPlan, overwrite_manual: bool) {
         let name = plan.template.name.clone();
         let matched = plan.matched.len();
+        let was_empty_layout = self.project.layout.placements.is_empty();
         let before = self.project.clone();
         apply_pcb_import(&mut self.project, plan, overwrite_manual);
+        if was_empty_layout {
+            self.project.fit_enclosure_to_boards(12.0);
+        }
         self.record_edit(
             format!("Import PCB '{name}' ({matched} footprints)"),
             before,
@@ -373,12 +605,27 @@ impl SomaticApp {
         {
             return;
         }
+        let from_name = self
+            .project
+            .system
+            .instance(&fi)
+            .map(|i| i.name.as_str())
+            .unwrap_or(&fi.0);
+        let to_name = self
+            .project
+            .system
+            .instance(&ti)
+            .map(|i| i.name.as_str())
+            .unwrap_or(&ti.0);
         let link = somatic_core::HarnessLink {
             id: somatic_core::HarnessId::generate(),
             name: if self.harness_draft.name.trim().is_empty() {
                 format!(
-                    "{}.{} <-> {}.{}",
-                    fi.0, self.harness_draft.from_connector, ti.0, self.harness_draft.to_connector
+                    "{}.{} ↔ {}.{}",
+                    from_name,
+                    self.harness_draft.from_connector.trim(),
+                    to_name,
+                    self.harness_draft.to_connector.trim()
                 )
             } else {
                 self.harness_draft.name.trim().to_owned()
@@ -396,9 +643,236 @@ impl SomaticApp {
             enabled: true,
             notes: String::new(),
         };
-        self.apply_mutation(format!("Add harness '{}'", link.name), |p| {
+        let label = link.name.clone();
+        self.apply_mutation(format!("Add harness '{label}'"), |p| {
             p.system.harness_links.push(link);
         });
+        self.harness_draft.name.clear();
+        self.status_banner = Some(format!(
+            "Added provisional harness '{label}' (verify after confirming physical wiring)"
+        ));
+    }
+
+    /// Sort selected MIDI-capable components according to `bulk_midi.sort_order` and return
+    /// `(component_id, primary_midi_slot_id, display_label)`.
+    pub fn ordered_bulk_midi_targets(&self) -> Vec<(ComponentId, String, String)> {
+        let mut items: Vec<(ComponentId, String, String, Vec2Mm, String)> = self
+            .selected_components
+            .iter()
+            .filter_map(|cid| {
+                let def = self.project.layout.resolve_definition(
+                    cid,
+                    &self.resolved.hardware,
+                    &self.registry,
+                )?;
+                let slot = def
+                    .capabilities
+                    .iter()
+                    .find(|c| c.kind.supports_midi_action())?;
+                let pos = self
+                    .project
+                    .layout
+                    .placement(cid)
+                    .map(|p| p.position_mm)
+                    .unwrap_or(Vec2Mm::ZERO);
+                let label = self
+                    .project
+                    .layout
+                    .resolve_label(cid, &self.resolved.hardware);
+                let ref_str = self
+                    .resolved
+                    .hardware
+                    .component(cid)
+                    .map(|c| c.reference.clone())
+                    .unwrap_or_else(|| label.clone());
+                Some((cid.clone(), slot.id.clone(), label, pos, ref_str))
+            })
+            .collect();
+
+        match self.bulk_midi.sort_order {
+            BulkSortOrder::LeftToRight => {
+                items.sort_by(|a, b| {
+                    let row_a = (a.3.y / 12.0).round() as i32;
+                    let row_b = (b.3.y / 12.0).round() as i32;
+                    row_a
+                        .cmp(&row_b)
+                        .then_with(|| a.3.x.total_cmp(&b.3.x))
+                        .then_with(|| a.4.cmp(&b.4))
+                });
+            }
+            BulkSortOrder::TopToBottom => {
+                items.sort_by(|a, b| {
+                    let col_a = (a.3.x / 12.0).round() as i32;
+                    let col_b = (b.3.x / 12.0).round() as i32;
+                    col_a
+                        .cmp(&col_b)
+                        .then_with(|| a.3.y.total_cmp(&b.3.y))
+                        .then_with(|| a.4.cmp(&b.4))
+                });
+            }
+            BulkSortOrder::Reference => {
+                items.sort_by(|a, b| natural_ref_cmp(&a.4, &b.4));
+            }
+            BulkSortOrder::SelectionOrder => {}
+        }
+
+        items
+            .into_iter()
+            .map(|(cid, slot, label, _, _)| (cid, slot, label))
+            .collect()
+    }
+
+    /// Apply bulk / sequential MIDI bindings across all selected MIDI-capable components in one undo step.
+    pub fn apply_bulk_midi_assignment(&mut self) -> usize {
+        let targets = self.ordered_bulk_midi_targets();
+        if targets.is_empty() {
+            return 0;
+        }
+        let layer_id = self.active_layer_id();
+        let modifier_id = self.engine.active_modifier().cloned();
+        let draft = self.bulk_midi.clone();
+        let count = targets.len();
+
+        self.apply_mutation(format!("Bulk MIDI assign ({count} controls)"), |p| {
+            for (idx, (cid, slot_id, _)) in targets.iter().enumerate() {
+                let num = (draft.start_number as i32 + idx as i32 * draft.step as i32).clamp(0, 127)
+                    as u8;
+                let (action, feedback) = match draft.kind {
+                    BulkMidiKind::Clear => (MidiAction::None, None),
+                    BulkMidiKind::Note => {
+                        let fb = draft.attach_feedback.then_some(FeedbackRule {
+                            enabled: true,
+                            source: FeedbackSource::IncomingMidiNote {
+                                channel: draft.channel,
+                                note: num,
+                            },
+                            target_mode: FeedbackTargetMode::LedColorSwitch,
+                            on_color: draft.fb_on_color,
+                            off_color: draft.fb_off_color,
+                        });
+                        (
+                            MidiAction::Note {
+                                channel: draft.channel,
+                                note: num,
+                                velocity: draft.velocity,
+                                mode: draft.trigger_mode,
+                            },
+                            fb,
+                        )
+                    }
+                    BulkMidiKind::ControlChange => {
+                        let fb = draft.attach_feedback.then_some(FeedbackRule {
+                            enabled: true,
+                            source: FeedbackSource::IncomingMidiCc {
+                                channel: draft.channel,
+                                cc: num,
+                            },
+                            target_mode: FeedbackTargetMode::LedBrightness,
+                            on_color: draft.fb_on_color,
+                            off_color: draft.fb_off_color,
+                        });
+                        (
+                            MidiAction::ControlChange {
+                                channel: draft.channel,
+                                cc: num,
+                                min: draft.cc_min,
+                                max: draft.cc_max,
+                                mode: draft.cc_mode,
+                            },
+                            fb,
+                        )
+                    }
+                    BulkMidiKind::ProgramChange => (
+                        MidiAction::ProgramChange {
+                            channel: draft.channel,
+                            program: num,
+                        },
+                        None,
+                    ),
+                };
+
+                if matches!(action, MidiAction::None) {
+                    p.behaviour.bindings.retain(|b| {
+                        !(b.component_id == *cid
+                            && b.slot_id == *slot_id
+                            && b.layer_id == layer_id
+                            && b.modifier_id == modifier_id)
+                    });
+                } else {
+                    p.behaviour.upsert_binding(ComponentBinding {
+                        component_id: cid.clone(),
+                        slot_id: slot_id.clone(),
+                        layer_id: layer_id.clone(),
+                        modifier_id: modifier_id.clone(),
+                        action,
+                        feedback,
+                    });
+                }
+            }
+        });
+        self.status_banner = Some(format!(
+            "Applied {} to {count} selected control(s)",
+            draft.kind.label()
+        ));
+        count
+    }
+
+    /// Deterministically map playable computer keys (`Z..`, `A..`, `Q..`) to surface digital/pressure controls.
+    pub fn sim_keyboard_bindings(
+        &self,
+    ) -> Vec<(egui::Key, &'static str, ComponentId, String, bool)> {
+        let mut playable: Vec<(Vec2Mm, ComponentId, String, bool)> = Vec::new();
+        for pl in &self.project.layout.placements {
+            let Some(def) = self.project.layout.resolve_definition(
+                &pl.component_id,
+                &self.resolved.hardware,
+                &self.registry,
+            ) else {
+                continue;
+            };
+            if let Some(slot) = def
+                .capabilities
+                .iter()
+                .find(|c| matches!(c.kind, CapabilityKind::PressureSensor { .. }))
+            {
+                playable.push((
+                    pl.position_mm,
+                    pl.component_id.clone(),
+                    slot.id.clone(),
+                    true,
+                ));
+            } else if let Some(slot) = def
+                .capabilities
+                .iter()
+                .find(|c| matches!(c.kind, CapabilityKind::DigitalInput { .. }))
+                && !def
+                    .capabilities
+                    .iter()
+                    .any(|c| matches!(c.kind, CapabilityKind::RotaryEncoder { .. }))
+            {
+                playable.push((
+                    pl.position_mm,
+                    pl.component_id.clone(),
+                    slot.id.clone(),
+                    false,
+                ));
+            }
+        }
+        // Sort bottom-row-first or top-to-bottom? Top-to-bottom rows, left-to-right feels super natural!
+        playable.sort_by(|a, b| {
+            let row_a = (a.0.y / 14.0).round() as i32;
+            let row_b = (b.0.y / 14.0).round() as i32;
+            row_a
+                .cmp(&row_b)
+                .then_with(|| a.0.x.total_cmp(&b.0.x))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+
+        SIM_KEY_LAYOUT
+            .iter()
+            .zip(playable)
+            .map(|(&(key, lbl), (_, cid, slot, is_pressure))| (key, lbl, cid, slot, is_pressure))
+            .collect()
     }
 
     pub fn place_imported_at(&mut self, id: ComponentId, pos_mm: Vec2Mm) {
@@ -477,6 +951,10 @@ impl SomaticApp {
         let outputs = self
             .engine
             .process_event(&self.project, &self.registry, event);
+        self.handle_engine_outputs(outputs);
+    }
+
+    fn handle_engine_outputs(&mut self, outputs: Vec<ControllerOutput>) {
         for output in outputs {
             match output {
                 ControllerOutput::Midi(ev) => {
@@ -501,8 +979,16 @@ impl SomaticApp {
                     modifier_id,
                     active,
                 } => {
+                    let mname = self
+                        .project
+                        .behaviour
+                        .modifiers
+                        .iter()
+                        .find(|m| m.id == modifier_id)
+                        .map(|m| m.name.as_str())
+                        .unwrap_or(modifier_id.as_str());
                     self.last_midi_summary =
-                        format!("Mod {} {}", modifier_id, if active { "ON" } else { "OFF" });
+                        format!("Mod {mname} {}", if active { "ON" } else { "OFF" });
                 }
                 ControllerOutput::SpatialTrigger {
                     origin_mm,
@@ -525,14 +1011,6 @@ impl SomaticApp {
         let incoming = self.midi.poll_incoming();
         for entry in incoming {
             self.last_midi_summary = entry.message.to_string();
-            if let Some(ch) = entry.message.channel() {
-                let _ = self.learn_session.feed_event(
-                    somatic_integrations::HardwareLearnEvent::MidiActivity {
-                        channel: ch,
-                        summary: entry.message.to_string(),
-                    },
-                );
-            }
             if let Some(ev) = midi_msg_to_engine(&entry.message) {
                 self.dispatch_engine_event(HardwareEvent::IncomingMidi(ev));
             }
@@ -542,6 +1020,21 @@ impl SomaticApp {
     pub fn active_layer_id(&self) -> LayerId {
         self.engine.active_layer.clone()
     }
+}
+
+fn natural_ref_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let split = |s: &str| -> (String, u32) {
+        let digits_start = s
+            .rfind(|c: char| !c.is_ascii_digit())
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let prefix = s[..digits_start].to_ascii_lowercase();
+        let num = s[digits_start..].parse::<u32>().unwrap_or(0);
+        (prefix, num)
+    };
+    let (pa, na) = split(a);
+    let (pb, nb) = split(b);
+    pa.cmp(&pb).then_with(|| na.cmp(&nb)).then_with(|| a.cmp(b))
 }
 
 pub fn engine_to_midi_msg(ev: EngineMidiEvent) -> MidiMessage {
@@ -644,17 +1137,13 @@ pub fn build_default_dock_state() -> DockState<DockTab> {
     let mut dock_state = DockState::new(vec![DockTab::Canvas, DockTab::Hardware]);
     let surface = dock_state.main_surface_mut();
 
-    let [_left, center] = surface.split_left(NodeIndex::root(), 0.20, vec![DockTab::Components]);
+    let [_left, center] = surface.split_left(NodeIndex::root(), 0.21, vec![DockTab::Components]);
     let [center, _right] =
-        surface.split_right(center, 0.73, vec![DockTab::Inspector, DockTab::SpatialLed]);
+        surface.split_right(center, 0.72, vec![DockTab::Inspector, DockTab::SpatialLed]);
     let [_center, _bottom] = surface.split_below(
         center,
-        0.74,
-        vec![
-            DockTab::Diagnostics,
-            DockTab::MidiMonitor,
-            DockTab::Integrations,
-        ],
+        0.75,
+        vec![DockTab::Diagnostics, DockTab::MidiMonitor],
     );
 
     dock_state

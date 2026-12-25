@@ -1,9 +1,4 @@
-mod app;
-mod panels;
-mod state;
-mod theme;
-
-use state::SomaticApp;
+use somatic_app::SomaticApp;
 
 fn main() -> eframe::Result<()> {
     tracing_subscriber::fmt()

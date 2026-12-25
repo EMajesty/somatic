@@ -239,7 +239,15 @@ pub fn parse_kicad_pcb(
             });
             continue;
         }
-        if reference.is_empty() {
+        let fp_lib_lc = fp_lib.to_ascii_lowercase();
+        if reference.is_empty()
+            || (kicad_path.is_none()
+                && (reference == "REF**"
+                    || reference == "G***"
+                    || fp_lib_lc.contains("fiducial")
+                    || fp_lib_lc.contains("symbol:")
+                    || fp_lib_lc.contains("logo")))
+        {
             continue;
         }
         footprints.push(PcbFootprintPlacement {

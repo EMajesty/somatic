@@ -236,4 +236,50 @@ impl SomaticProject {
             self.runtime.remove_references_to_component(vid);
         }
     }
+
+    /// Resize the enclosure (and shift board instances/placements if any have negative coordinates)
+    /// so all active board assemblies and placed controls fit comfortably inside with `margin_mm`.
+    pub fn fit_enclosure_to_boards(&mut self, margin_mm: f32) {
+        let margin = margin_mm.max(4.0);
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+
+        for brd in self.system.rendered_boards() {
+            if !brd.enabled {
+                continue;
+            }
+            min_x = min_x.min(brd.bounds_mm.min.x);
+            min_y = min_y.min(brd.bounds_mm.min.y);
+            max_x = max_x.max(brd.bounds_mm.max.x);
+            max_y = max_y.max(brd.bounds_mm.max.y);
+        }
+        for pl in &self.layout.placements {
+            min_x = min_x.min(pl.position_mm.x - 10.0);
+            min_y = min_y.min(pl.position_mm.y - 10.0);
+            max_x = max_x.max(pl.position_mm.x + 10.0);
+            max_y = max_y.max(pl.position_mm.y + 10.0);
+        }
+        if !min_x.is_finite() {
+            return;
+        }
+
+        let shift_x = if min_x < margin { margin - min_x } else { 0.0 };
+        let shift_y = if min_y < margin { margin - min_y } else { 0.0 };
+        if shift_x.abs() > 0.01 || shift_y.abs() > 0.01 {
+            let delta = Vec2Mm::new(shift_x, shift_y);
+            for inst in &mut self.system.instances {
+                inst.origin_mm = inst.origin_mm + delta;
+            }
+            for pl in &mut self.layout.placements {
+                pl.position_mm = pl.position_mm + delta;
+            }
+            max_x += shift_x;
+            max_y += shift_y;
+        }
+
+        self.layout.enclosure.width_mm = (max_x + margin).max(60.0).ceil();
+        self.layout.enclosure.height_mm = (max_y + margin).max(40.0).ceil();
+    }
 }

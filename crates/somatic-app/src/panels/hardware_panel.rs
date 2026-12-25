@@ -224,24 +224,96 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     .iter()
                     .map(|i| (i.id.clone(), i.name.clone(), i.design_id.clone()))
                     .collect();
-                if app.harness_draft.from_instance.is_none() {
+                if app
+                    .harness_draft
+                    .from_instance
+                    .as_ref()
+                    .is_none_or(|id| app.project.system.instance(id).is_none())
+                {
                     app.harness_draft.from_instance = Some(inst_list[0].0.clone());
                 }
-                if app.harness_draft.to_instance.is_none() {
-                    app.harness_draft.to_instance = Some(
-                        inst_list
-                            .get(1)
-                            .unwrap_or(&inst_list[0])
-                            .0
-                            .clone(),
-                    );
+                if app
+                    .harness_draft
+                    .to_instance
+                    .as_ref()
+                    .is_none_or(|id| app.project.system.instance(id).is_none())
+                {
+                    app.harness_draft.to_instance =
+                        Some(inst_list.get(1).unwrap_or(&inst_list[0]).0.clone());
                 }
+
+                // Build connector lists (ref, pin_count, already_used) for From & To board instances
+                let connectors_for = |inst_id: Option<&somatic_core::BoardInstanceId>|
+                 -> Vec<(String, usize, bool)> {
+                    let Some(iid) = inst_id else {
+                        return Vec::new();
+                    };
+                    let Some(inst) = app.project.system.instance(iid) else {
+                        return Vec::new();
+                    };
+                    let Some(design) = app.project.system.design(&inst.design_id) else {
+                        return Vec::new();
+                    };
+                    let mut out: Vec<(String, usize, bool)> = design
+                        .connectors()
+                        .into_iter()
+                        .map(|c| {
+                            let used = app.project.system.harness_links.iter().any(|h| {
+                                h.enabled
+                                    && ((h.from_instance == *iid
+                                        && h.from_connector_ref.eq_ignore_ascii_case(&c.reference))
+                                        || (h.to_instance == *iid
+                                            && h.to_connector_ref
+                                                .eq_ignore_ascii_case(&c.reference)))
+                            });
+                            (c.reference.clone(), c.pins.len(), used)
+                        })
+                        .collect();
+                    out.sort_by(|a, b| a.0.cmp(&b.0));
+                    out
+                };
+
+                let from_conns = connectors_for(app.harness_draft.from_instance.as_ref());
+                let to_conns = connectors_for(app.harness_draft.to_instance.as_ref());
+
+                // Auto-select first unused connector if current draft connector isn't valid
+                if !from_conns
+                    .iter()
+                    .any(|(r, _, _)| r == &app.harness_draft.from_connector)
+                {
+                    app.harness_draft.from_connector = from_conns
+                        .iter()
+                        .find(|(_, _, used)| !used)
+                        .or_else(|| from_conns.first())
+                        .map(|(r, _, _)| r.clone())
+                        .unwrap_or_default();
+                }
+                if !to_conns
+                    .iter()
+                    .any(|(r, _, _)| r == &app.harness_draft.to_connector)
+                {
+                    app.harness_draft.to_connector = to_conns
+                        .iter()
+                        .find(|(_, _, used)| !used)
+                        .or_else(|| to_conns.first())
+                        .map(|(r, _, _)| r.clone())
+                        .unwrap_or_default();
+                }
+
+                let from_pins = from_conns
+                    .iter()
+                    .find(|(r, _, _)| r == &app.harness_draft.from_connector)
+                    .map(|(_, n, _)| *n);
+                let to_pins = to_conns
+                    .iter()
+                    .find(|(r, _, _)| r == &app.harness_draft.to_connector)
+                    .map(|(_, n, _)| *n);
 
                 ui.horizontal_wrapped(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut app.harness_draft.name)
-                            .hint_text("Link name")
-                            .desired_width(90.0),
+                            .hint_text("Cable name (auto)")
+                            .desired_width(100.0),
                     );
                     egui::ComboBox::from_id_salt("hrn_from_inst")
                         .selected_text(
@@ -262,11 +334,31 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                                 );
                             }
                         });
-                    ui.add(
-                        egui::TextEdit::singleline(&mut app.harness_draft.from_connector)
-                            .hint_text("J1")
-                            .desired_width(40.0),
-                    );
+                    egui::ComboBox::from_id_salt("hrn_from_conn")
+                        .selected_text(if app.harness_draft.from_connector.is_empty() {
+                            "No Conn".to_owned()
+                        } else {
+                            format!(
+                                "{} ({}p)",
+                                app.harness_draft.from_connector,
+                                from_pins.unwrap_or(0)
+                            )
+                        })
+                        .width(78.0)
+                        .show_ui(ui, |ui| {
+                            for (cref, pins, used) in &from_conns {
+                                let lbl = if *used {
+                                    format!("{cref} ({pins}p) [used]")
+                                } else {
+                                    format!("{cref} ({pins}p)")
+                                };
+                                ui.selectable_value(
+                                    &mut app.harness_draft.from_connector,
+                                    cref.clone(),
+                                    lbl,
+                                );
+                            }
+                        });
                     ui.label("↔");
                     egui::ComboBox::from_id_salt("hrn_to_inst")
                         .selected_text(
@@ -287,13 +379,46 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                                 );
                             }
                         });
-                    ui.add(
-                        egui::TextEdit::singleline(&mut app.harness_draft.to_connector)
-                            .hint_text("J1")
-                            .desired_width(40.0),
-                    );
+                    egui::ComboBox::from_id_salt("hrn_to_conn")
+                        .selected_text(if app.harness_draft.to_connector.is_empty() {
+                            "No Conn".to_owned()
+                        } else {
+                            format!(
+                                "{} ({}p)",
+                                app.harness_draft.to_connector,
+                                to_pins.unwrap_or(0)
+                            )
+                        })
+                        .width(78.0)
+                        .show_ui(ui, |ui| {
+                            for (cref, pins, used) in &to_conns {
+                                let lbl = if *used {
+                                    format!("{cref} ({pins}p) [used]")
+                                } else {
+                                    format!("{cref} ({pins}p)")
+                                };
+                                ui.selectable_value(
+                                    &mut app.harness_draft.to_connector,
+                                    cref.clone(),
+                                    lbl,
+                                );
+                            }
+                        });
+                    if let (Some(fp), Some(tp)) = (from_pins, to_pins) {
+                        let (txt, col) = if fp == tp && fp > 0 {
+                            (format!("{fp}↔{tp}"), ACCENT_EMERALD)
+                        } else {
+                            (format!("{fp}≠{tp}"), ACCENT_ROSE)
+                        };
+                        ui.label(RichText::new(txt).monospace().size(10.0).color(col));
+                    }
                     ui.checkbox(&mut app.harness_draft.reversed, "Rev");
-                    if ui.small_button("+ Link").clicked() {
+                    let can_link = !app.harness_draft.from_connector.is_empty()
+                        && !app.harness_draft.to_connector.is_empty();
+                    if ui
+                        .add_enabled(can_link, egui::Button::new("+ Link").small())
+                        .clicked()
+                    {
                         app.add_harness_from_draft();
                     }
                 });
@@ -489,15 +614,18 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                         if ui.link(&enc.reference).clicked() {
                             select_comp = Some(enc.component_id.clone());
                         }
+                        let sw_str = match (&enc.push_switch, enc.push_active_low) {
+                            (Some(s), Some(true)) => format!("{} (active-low)", s.summary()),
+                            (Some(s), Some(false)) => format!("{} (active-high)", s.summary()),
+                            (Some(s), None) => s.summary(),
+                            (None, _) => "—".to_owned(),
+                        };
                         ui.label(
                             RichText::new(format!(
                                 "A={}  |  B={}  |  SW={}",
                                 enc.channel_a.summary(),
                                 enc.channel_b.summary(),
-                                enc.push_switch
-                                    .as_ref()
-                                    .map(|s| s.summary())
-                                    .unwrap_or_else(|| "—".to_owned())
+                                sw_str
                             ))
                             .monospace()
                             .size(10.5),
@@ -670,11 +798,19 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     );
                     for out in &drv.outputs {
                         ui.horizontal(|ui| {
+                            let ch_lbl = out
+                                .channel_label
+                                .as_deref()
+                                .map(|c| format!(" [{c}]"))
+                                .unwrap_or_default();
                             ui.label(
-                                RichText::new(format!("    {}.OUT{}", out.chip_ref, out.channel))
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(TEXT_MUTED),
+                                RichText::new(format!(
+                                    "    {}.OUT{}{}",
+                                    out.chip_ref, out.channel, ch_lbl
+                                ))
+                                .monospace()
+                                .size(10.0)
+                                .color(TEXT_MUTED),
                             );
                             if ui.link(&out.reference).clicked() {
                                 select_comp = Some(out.component_id.clone());

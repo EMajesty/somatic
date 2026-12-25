@@ -10,20 +10,27 @@ env:
 
 jobs:
   check:
-    name: Format, Lint, Test & Build (Nix)
+    name: Format, Lint, Test & Release Build (Nix)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Nix (reproducible toolchain + kicad-cli)
+      - name: Install Nix (reproducible Rust toolchain + kicad-cli)
         uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Cache Nix store
-        uses: DeterminateSystems/magic-nix-cache-action@main
-
       - name: Cache Cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-nix-cargo-${{ hashFiles('flake.lock', 'Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-nix-cargo-
 
       - name: Verify reproducible Rust & KiCad CLI versions
         run: nix develop --command sh -c "rustc --version && cargo --version && kicad-cli --version"
@@ -34,8 +41,8 @@ jobs:
       - name: Run Clippy
         run: nix develop --command cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: Run tests (including kicad-cli single-board & multi-board integration tests)
+      - name: Run tests (including kicad-cli & desktop UI tests)
         run: nix develop --command cargo test --workspace --all-features
 
-      - name: Build workspace
+      - name: Build release binaries
         run: nix develop --command cargo build --workspace --release

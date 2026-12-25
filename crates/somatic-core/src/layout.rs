@@ -542,6 +542,8 @@ impl PhysicalLayout {
     }
 
     /// World-space mm coordinates for every placed LED emitter (zero-allocation against `HardwareSystem`).
+    /// Respects board mounting orientation flips (`BottomUpFlipX`/`BottomUpFlipY`), component rotation,
+    /// and inherits visual `group_id` from a parent `CompositeControl` when the LED itself is ungrouped.
     pub fn world_led_emitters_in_system(
         &self,
         system: &crate::multiboard::HardwareSystem,
@@ -553,11 +555,29 @@ impl PhysicalLayout {
             else {
                 continue;
             };
+            let flip_orient = match &pl.source {
+                PlacementSource::PcbImported { instance_id, .. } => system
+                    .instance(instance_id)
+                    .map(|i| i.orientation)
+                    .unwrap_or(crate::multiboard::BoardOrientation::TopUp),
+                _ => crate::multiboard::BoardOrientation::TopUp,
+            };
+            let effective_group = pl.group_id.clone().or_else(|| {
+                self.composite_for_member(&pl.component_id)
+                    .and_then(|c| self.placement(&c.primary_component))
+                    .and_then(|p| p.group_id.clone())
+            });
             for emitter in &def.footprint.led_emitters {
-                let rotated = emitter.local_offset_mm.rotate_deg(pl.rotation_deg);
+                let mut local = emitter.local_offset_mm;
+                match flip_orient {
+                    crate::multiboard::BoardOrientation::TopUp => {}
+                    crate::multiboard::BoardOrientation::BottomUpFlipX => local.x = -local.x,
+                    crate::multiboard::BoardOrientation::BottomUpFlipY => local.y = -local.y,
+                }
+                let rotated = local.rotate_deg(pl.rotation_deg);
                 out.push(WorldLedEmitter {
                     component_id: pl.component_id.clone(),
-                    group_id: pl.group_id.clone(),
+                    group_id: effective_group.clone(),
                     slot_id: emitter.slot_id.clone(),
                     world_pos_mm: pl.position_mm + rotated,
                     radius_mm: emitter.radius_mm,

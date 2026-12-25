@@ -1,10 +1,14 @@
 use crate::message::{MidiDirection, MidiMessage};
 use chrono::{DateTime, Utc};
+#[cfg(all(feature = "live-midi", unix))]
+use midir::os::unix::{VirtualInput, VirtualOutput};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 pub const VIRTUAL_LOOPBACK_PORT: &str = "Somatic Virtual Loopback";
+pub const OS_VIRTUAL_OUT_PORT: &str = "Somatic Virtual MIDI Out (External Apps)";
+pub const OS_VIRTUAL_IN_PORT: &str = "Somatic Virtual MIDI In (External Apps)";
 
 #[derive(Debug, Error)]
 pub enum MidiError {
@@ -85,6 +89,18 @@ impl MidiManager {
             is_virtual: true,
         }];
 
+        #[cfg(all(feature = "live-midi", unix))]
+        {
+            self.available_inputs.push(MidiPortInfo {
+                name: OS_VIRTUAL_IN_PORT.to_owned(),
+                is_virtual: true,
+            });
+            self.available_outputs.push(MidiPortInfo {
+                name: OS_VIRTUAL_OUT_PORT.to_owned(),
+                is_virtual: true,
+            });
+        }
+
         #[cfg(feature = "live-midi")]
         {
             match midir::MidiInput::new("somatic-scan-in") {
@@ -115,10 +131,18 @@ impl MidiManager {
                             });
                         }
                     }
-                    let hw_count =
-                        (self.available_inputs.len() - 1) + (self.available_outputs.len() - 1);
+                    let hw_count = self
+                        .available_inputs
+                        .iter()
+                        .filter(|p| !p.is_virtual)
+                        .count()
+                        + self
+                            .available_outputs
+                            .iter()
+                            .filter(|p| !p.is_virtual)
+                            .count();
                     self.backend_status =
-                        format!("OS MIDI Ready ({hw_count} hardware port(s) + Virtual Loopback)");
+                        format!("OS MIDI Ready ({hw_count} port(s) + Virtual MIDI Out + Loopback)");
                 }
                 Err(err) => {
                     self.backend_status =
@@ -179,6 +203,34 @@ impl MidiManager {
             return Ok(());
         }
 
+        #[cfg(all(feature = "live-midi", unix))]
+        if port_name == OS_VIRTUAL_IN_PORT {
+            let midi_in =
+                midir::MidiInput::new("Somatic").map_err(|e| MidiError::Backend(e.to_string()))?;
+            let queue = Arc::clone(&self.incoming_queue);
+            let pname = port_name.to_owned();
+            let conn = midi_in
+                .create_virtual(
+                    "Somatic MIDI In",
+                    move |_ts, bytes, _| {
+                        if let Some(msg) = MidiMessage::from_bytes(bytes)
+                            && let Ok(mut q) = queue.lock()
+                        {
+                            q.push_back((pname.clone(), msg));
+                            while q.len() > 256 {
+                                q.pop_front();
+                            }
+                        }
+                    },
+                    (),
+                )
+                .map_err(|e| MidiError::Backend(e.to_string()))?;
+            self._live_in_conn = Some(conn);
+            self.active_input_name = Some(port_name.to_owned());
+            self.backend_status = "OS Virtual MIDI In active ('Somatic MIDI In')".to_owned();
+            return Ok(());
+        }
+
         #[cfg(feature = "live-midi")]
         {
             let midi_in = midir::MidiInput::new("somatic-in")
@@ -224,6 +276,20 @@ impl MidiManager {
         self.disconnect_output();
         if port_name == VIRTUAL_LOOPBACK_PORT {
             self.active_output_name = Some(VIRTUAL_LOOPBACK_PORT.to_owned());
+            return Ok(());
+        }
+
+        #[cfg(all(feature = "live-midi", unix))]
+        if port_name == OS_VIRTUAL_OUT_PORT {
+            let midi_out =
+                midir::MidiOutput::new("Somatic").map_err(|e| MidiError::Backend(e.to_string()))?;
+            let conn = midi_out
+                .create_virtual("Somatic MIDI Out")
+                .map_err(|e| MidiError::Backend(e.to_string()))?;
+            self.live_out_conn = Some(conn);
+            self.active_output_name = Some(port_name.to_owned());
+            self.backend_status =
+                "OS Virtual MIDI Out active ('Somatic MIDI Out' visible to DAWs/synths)".to_owned();
             return Ok(());
         }
 
@@ -276,6 +342,17 @@ impl MidiManager {
         }
         self.record_entry(MidiDirection::Outgoing, port, msg);
         Ok(())
+    }
+
+    /// Send MIDI All Notes Off (CC 123) across all 16 channels to silence external synths/DAWs.
+    pub fn send_all_notes_off(&mut self) {
+        for ch in 1..=16 {
+            let _ = self.send(MidiMessage::ControlChange {
+                channel: ch,
+                cc: 123,
+                value: 0,
+            });
+        }
     }
 
     /// Inject a simulated incoming MIDI event (e.g. from test trigger UI or loopback).

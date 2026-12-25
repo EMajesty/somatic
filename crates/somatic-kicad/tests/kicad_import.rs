@@ -691,3 +691,31 @@ fn saved_v3_example_projects_load_and_validate() {
     let built = build_modular_example_project(&reg);
     assert_eq!(built.system.instances.len(), 4);
 }
+
+#[test]
+fn pcb_parser_skips_unannotated_graphic_and_fiducial_footprints() {
+    let pcb_src = r#"(kicad_pcb (version 20240108) (generator "pcbnew")
+        (gr_rect (start 0 0) (end 60 30) (layer "Edge.Cuts"))
+        (footprint "Button_Switch_THT:SW_PUSH-12mm"
+            (layer "F.Cu")
+            (at 20 15 0)
+            (property "Reference" "SW1")
+            (path "/11111111")
+        )
+        (footprint "Symbol:OSHW-Logo2_7.3x6mm_SilkScreen"
+            (layer "F.Cu")
+            (at 45 15 0)
+            (property "Reference" "REF**")
+        )
+        (footprint "Fiducial:Fiducial_1mm_Mask2mm"
+            (layer "F.Cu")
+            (at 5 5 0)
+            (property "Reference" "G***")
+        )
+    )"#;
+
+    let tpl = somatic_kicad::parse_kicad_pcb("test.kicad_pcb", "test", pcb_src, Vec2Mm::ZERO)
+        .expect("parse pcb");
+    assert_eq!(tpl.footprints.len(), 1);
+    assert_eq!(tpl.footprints[0].reference, "SW1");
+}

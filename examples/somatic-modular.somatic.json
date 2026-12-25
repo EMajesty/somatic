@@ -4,8 +4,8 @@
     "name": "Somatic Modular — Multi-Board RP2040 Surface",
     "author": "Somatic Reference Design (somati.cc)",
     "description": "Modular multi-board controller demonstrating 3 independent KiCad board designs, repeated physical instances of button-strip, explicit connector-to-connector harness links, 74AHCT125 3.3V->5V RGB level translation, independent 74HC165 shift-register returns, cascaded cross-board SK6812 LEDs, and TLC5947 PWM ring outputs.",
-    "created_at": "2026-12-25T16:02:37.843623772Z",
-    "updated_at": "2026-12-25T16:02:37.843623772Z",
+    "created_at": "2026-12-25T19:41:10.397228330Z",
+    "updated_at": "2026-12-25T19:41:10.397228330Z",
     "tags": [
       "kicad",
       "modular",
@@ -25,7 +25,7 @@
             {
               "path": "examples/kicad/somatic-modular/brain/brain.kicad_sch",
               "importer": "kicad-cli sch export netlist",
-              "imported_at": "2026-12-25T16:02:37.846121810Z",
+              "imported_at": "2026-12-25T19:41:10.399984679Z",
               "title": "Somatic Modular — RP2040 Brain Board",
               "revision": "1.0",
               "tool_version": "Eeschema 10.0.4",
@@ -2302,7 +2302,7 @@
             {
               "path": "examples/kicad/somatic-modular/button-strip/button-strip.kicad_sch",
               "importer": "kicad-cli sch export netlist",
-              "imported_at": "2026-12-25T16:02:37.848935447Z",
+              "imported_at": "2026-12-25T19:41:10.403417933Z",
               "title": "Somatic Modular — 1x4 Illuminated Button Strip",
               "revision": "1.0",
               "tool_version": "Eeschema 10.0.4",
@@ -4095,7 +4095,7 @@
             {
               "path": "examples/kicad/somatic-modular/encoder-wing/encoder-wing.kicad_sch",
               "importer": "kicad-cli sch export netlist",
-              "imported_at": "2026-12-25T16:02:37.854145311Z",
+              "imported_at": "2026-12-25T19:41:10.408799385Z",
               "title": "Somatic Modular — Dual Encoder + TLC5947 Wing",
               "revision": "1.0",
               "tool_version": "Eeschema 10.0.4",

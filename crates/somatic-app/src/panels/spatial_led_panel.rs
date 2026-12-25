@@ -5,8 +5,9 @@ use crate::theme::{
 };
 use egui::{Color32, CornerRadius, Frame, Pos2, Rect, RichText, Stroke, Ui, Vec2};
 use somatic_core::{
-    BlendMode, ColorStop, EffectId, EffectTrigger, GradientShape, SpatialEffectKind,
-    SpatialLedEffect, Vec2Mm, Waveform, sample_palette,
+    BlendMode, ColorStop, EffectId, EffectTrigger, EvaluatedLedAddress, GradientShape,
+    LedColorMode, SpatialEffectKind, SpatialLedEffect, SpatialLedEngine, Vec2Mm, Waveform,
+    sample_palette,
 };
 
 pub fn show_spatial_led_panel(app: &mut SomaticApp, ui: &mut Ui) {
@@ -564,6 +565,71 @@ pub fn show_spatial_led_panel(app: &mut SomaticApp, ui: &mut Ui) {
             app.record_edit("Edit spatial LED effect", before);
         }
 
-        let _ = ACCENT_EMERALD;
+        ui.add_space(8.0);
+        ui.separator();
+
+        // Live Hardware LED Output Readout (SK6812 pixels, TLC5947 12-bit PWM channels, Monochrome)
+        let eval_leds = SpatialLedEngine::evaluate_with_topology(
+            &app.project,
+            Some(&app.derived),
+            &app.registry,
+            &app.led_runtime,
+            &app.engine,
+        );
+        egui::CollapsingHeader::new(
+            RichText::new(format!("Live Hardware LED Output ({})", eval_leds.len()))
+                .strong()
+                .color(ACCENT_EMERALD),
+        )
+        .default_open(false)
+        .show(ui, |ui| {
+            if eval_leds.is_empty() {
+                ui.label(
+                    RichText::new("No placed LED emitters on the surface.")
+                        .size(10.0)
+                        .color(TEXT_MUTED),
+                );
+            } else {
+                for led in &eval_leds {
+                    let lbl = app
+                        .project
+                        .layout
+                        .resolve_label(&led.component_id, &app.resolved.hardware);
+                    ui.horizontal(|ui| {
+                        let (swatch, _) =
+                            ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+                        ui.painter().rect_filled(
+                            swatch,
+                            CornerRadius::same(2),
+                            Color32::from_rgb(led.color[0], led.color[1], led.color[2]),
+                        );
+                        ui.label(RichText::new(lbl).monospace().size(10.0));
+                        let addr = led.hardware_address.summary();
+                        let val_str = match (&led.hardware_address, led.color_mode) {
+                            (EvaluatedLedAddress::PwmRgbChannels { .. }, _) => format!(
+                                "12b[{},{},{}]",
+                                led.pwm_12bit[0], led.pwm_12bit[1], led.pwm_12bit[2]
+                            ),
+                            (EvaluatedLedAddress::PwmMonoChannel { .. }, _) => {
+                                format!("12b[{}]", led.pwm_12bit[0])
+                            }
+                            (_, LedColorMode::Monochrome) => {
+                                format!("{:.0}%", led.mono_level * 100.0)
+                            }
+                            _ => format!(
+                                "#{:02X}{:02X}{:02X}",
+                                led.color[0], led.color[1], led.color[2]
+                            ),
+                        };
+                        ui.label(
+                            RichText::new(format!("{addr} · {val_str}"))
+                                .monospace()
+                                .size(9.5)
+                                .color(TEXT_MUTED),
+                        );
+                    });
+                }
+            }
+        });
     });
 }

@@ -84,13 +84,16 @@ Somatic v3 (`format_version: "3.0.0"`) separates every project into four clean s
 
 ---
 
-## 4. Headless Event-Processing Engine (`ControllerEngine`)
+## 4. Headless Event-Processing Engine, Spatial LEDs & Live Virtual MIDI
 
-All controller runtime simulation lives in `somatic_core::engine::ControllerEngine` with zero GUI dependencies:
+All controller runtime simulation lives in `somatic_core::engine::ControllerEngine` and `somatic_core::spatial_led::SpatialLedEngine` with zero GUI dependencies:
 
 - **Inputs (`HardwareEvent`)**: `DigitalChange`, `AnalogChange`, `EncoderDelta`, `PressureChange`, `IncomingMidi`, and `Tick`.
 - **Outputs (`ControllerOutput`)**: `Midi(EngineMidiEvent)`, `LayerChanged`, `ModifierChanged`, and `SpatialTrigger`.
-- Handles press/release with active-note tracking (zero stuck notes across layer switches), momentary/toggle switches, momentary/toggle/set layers, modifiers, analog curves/deadzones/deduplication, encoder relative/absolute modes, and FSR strike/aftertouch/release hysteresis.
+- Handles press/release with active-note tracking (`release_all_inputs()` guarantees zero stuck notes on layer switches, mode changes, focus loss, or MIDI Panic), momentary/toggle switches, momentary/toggle/set layers, modifiers, analog curves/deadzones/deduplication, encoder relative/absolute modes, and FSR strike/aftertouch/release hysteresis.
+- **`SpatialLedEngine::evaluate_with_topology`**: Evaluates physical-coordinate spatial effects and incoming MIDI feedback across `SK6812`/`WS2812B` chains, `TLC5947` 12-bit PWM RGB & monochrome channels (with arbitrary channel orderings), `74HC595` outputs, and direct GPIO LEDs while respecting `BottomUpFlipX`/`BottomUpFlipY` mounting flips and `CompositeControl` group inheritance.
+- **OS Virtual MIDI (`somatic-midi`)**: Exposes real Unix ALSA/CoreMIDI virtual ports (`Somatic Virtual MIDI Out` / `Somatic Virtual MIDI In`) for live external DAW/synth playback and feedback, plus built-in `Somatic Virtual Loopback`.
+- **Desktop Studio (`somatic-app`)**: Consolidated 7-tab `egui_dock` workspace (`Boards & Parts`, `Surface Layout`, `Derived Hardware`, `Inspector`, `Spatial LED FX`, `Diagnostics & ERC`, `MIDI Monitor`) testable headlessly via `SomaticApp::render_frame`.
 
 ---
 

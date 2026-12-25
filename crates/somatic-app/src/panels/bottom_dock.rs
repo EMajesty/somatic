@@ -4,15 +4,13 @@ use crate::theme::{
 };
 use egui::{RichText, Ui};
 use somatic_core::{DiagnosticTarget, Severity};
-use somatic_integrations::{
-    ControllerIr, FirmwareBackend, HardwareLearnEvent, HardwareLearnState, NeutralIrExportBackend,
-};
 use somatic_midi::{MidiDirection, MidiMessage};
 
 pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
     let err_n = app.validation.error_count();
     let warn_n = app.validation.warning_count();
     let erc_n = app.validation.erc_count();
+    let unv_n = app.validation.unverified_harness_count();
     let info_n = app
         .validation
         .diagnostics
@@ -51,15 +49,21 @@ pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     ACCENT_EMERALD
                 }),
         );
-        if ui.small_button("Re-run Checks").clicked() {
+        if unv_n > 0 {
+            ui.label(
+                RichText::new(format!("Provisional Harnesses: {unv_n}"))
+                    .monospace()
+                    .size(10.5)
+                    .color(ACCENT_AMBER),
+            );
+        }
+        if ui.small_button("Re-check").clicked() {
             app.revalidate();
         }
         if err_n == 0 && warn_n == 0 {
             ui.label(
-                RichText::new(
-                    "Project passes KiCad ERC, derived circuit, layout & behaviour checks.",
-                )
-                .color(ACCENT_EMERALD),
+                RichText::new("All ERC, circuit, harness, layout & behaviour checks passed.")
+                    .color(ACCENT_EMERALD),
             );
         }
     });
@@ -138,12 +142,12 @@ pub fn show_diagnostics_panel(app: &mut SomaticApp, ui: &mut Ui) {
 
 pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
-        ui.label("MIDI In:");
+        ui.label("In:");
         let active_in = app.midi.active_input().unwrap_or("Disconnected").to_owned();
         let inputs = app.midi.inputs().to_vec();
         egui::ComboBox::from_id_salt("midi_in_cb")
             .selected_text(&active_in)
-            .width(175.0)
+            .width(195.0)
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(active_in == "Disconnected", "Disconnected")
@@ -162,7 +166,7 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 }
             });
 
-        ui.label("MIDI Out:");
+        ui.label("Out:");
         let active_out = app
             .midi
             .active_output()
@@ -171,7 +175,7 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
         let outputs = app.midi.outputs().to_vec();
         egui::ComboBox::from_id_salt("midi_out_cb")
             .selected_text(&active_out)
-            .width(175.0)
+            .width(215.0)
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(active_out == "Disconnected", "Disconnected")
@@ -193,48 +197,84 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
         if ui.small_button("Refresh").clicked() {
             app.midi.refresh_ports();
         }
+        if ui
+            .small_button(RichText::new("Panic").color(ACCENT_ROSE))
+            .on_hover_text("Release all active controls and send CC 123 All Notes Off")
+            .clicked()
+        {
+            app.panic_all_notes_off();
+        }
         ui.toggle_value(&mut app.midi_monitor_paused, "Pause");
         if ui.small_button("Clear").clicked() {
             app.midi.clear_log();
         }
         ui.label(
             RichText::new(app.midi.backend_status())
-                .size(10.5)
+                .size(10.0)
                 .color(TEXT_MUTED),
         );
     });
 
     ui.horizontal_wrapped(|ui| {
-        ui.label("Test Ch:");
+        ui.checkbox(&mut app.midi_test_as_incoming, "Inject Feedback")
+            .on_hover_text(
+                "Feed test messages directly as incoming MIDI to preview LED feedback even when connected to an external MIDI Out port",
+            );
+        ui.label("Ch:");
         ui.add(egui::DragValue::new(&mut app.midi_test_channel).range(1..=16));
         ui.label("Note:");
         ui.add(egui::DragValue::new(&mut app.midi_test_note).range(0..=127));
-        if ui.small_button("Send Note").clicked() {
+        if ui.small_button("Note On").clicked() {
             let msg = MidiMessage::NoteOn {
                 channel: app.midi_test_channel,
                 note: app.midi_test_note,
                 velocity: 112,
             };
-            let _ = app.midi.send(msg);
+            if app.midi_test_as_incoming {
+                app.midi.inject_incoming("Feedback Test", msg);
+            } else {
+                let _ = app.midi.send(msg);
+            }
+        }
+        if ui.small_button("Note Off").clicked() {
+            let msg = MidiMessage::NoteOff {
+                channel: app.midi_test_channel,
+                note: app.midi_test_note,
+                velocity: 0,
+            };
+            if app.midi_test_as_incoming {
+                app.midi.inject_incoming("Feedback Test", msg);
+            } else {
+                let _ = app.midi.send(msg);
+            }
         }
         ui.separator();
         ui.label("CC:");
         ui.add(egui::DragValue::new(&mut app.midi_test_cc).range(0..=127));
-        ui.label("Val:");
-        ui.add(egui::DragValue::new(&mut app.midi_test_val).range(0..=127));
-        if ui.small_button("Send CC").clicked() {
+        if ui
+            .add(
+                egui::Slider::new(&mut app.midi_test_val, 0..=127)
+                    .show_value(true)
+                    .max_decimals(0),
+            )
+            .changed()
+        {
             let msg = MidiMessage::ControlChange {
                 channel: app.midi_test_channel,
                 cc: app.midi_test_cc,
                 value: app.midi_test_val,
             };
-            let _ = app.midi.send(msg);
+            if app.midi_test_as_incoming {
+                app.midi.inject_incoming("Feedback Test", msg);
+            } else {
+                let _ = app.midi.send(msg);
+            }
         }
         ui.separator();
         ui.add(
             egui::TextEdit::singleline(&mut app.midi_filter_text)
                 .hint_text("Filter log...")
-                .desired_width(120.0),
+                .desired_width(110.0),
         );
     });
     ui.separator();
@@ -298,128 +338,4 @@ pub fn show_midi_monitor_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     }
                 });
         });
-}
-
-pub fn show_integrations_panel(app: &mut SomaticApp, ui: &mut Ui) {
-    ui.columns(2, |cols| {
-        // Column 1: Neutral Controller IR Export (derived from KiCad + Somatic behaviour)
-        cols[0].vertical(|ui| {
-            ui.label(
-                RichText::new("Neutral Controller IR (Firmware Boundary)")
-                    .strong()
-                    .color(ACCENT_CYAN),
-            );
-            ui.label(
-                RichText::new(
-                    "Compiles KiCad-derived hardware, surface LED coordinates, MIDI layers & spatial effects into framework-agnostic ControllerIr JSON.",
-                )
-                .size(10.5)
-                .color(TEXT_MUTED),
-            );
-            ui.horizontal(|ui| {
-                if ui.button("Compile IR Preview").clicked() {
-                    match ControllerIr::compile(&app.project, &app.registry, true) {
-                        Ok((ir, _)) => {
-                            let backend = NeutralIrExportBackend;
-                            if let Ok(files) = backend.generate(&ir) {
-                                app.ir_preview_cache = files.into_iter().next().map(|f| f.content);
-                                app.status_banner = Some("Compiled neutral Controller IR".to_owned());
-                            }
-                        }
-                        Err(e) => app.status_banner = Some(format!("IR error: {e}")),
-                    }
-                }
-                if ui.button("Export IR JSON...").clicked()
-                    && let Ok((ir, _)) = ControllerIr::compile(&app.project, &app.registry, true)
-                    && let Ok(json) = ir.to_json_pretty()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .set_file_name("controller_ir.json")
-                        .add_filter("Somatic IR JSON", &["json"])
-                        .save_file()
-                {
-                    if let Err(e) = std::fs::write(&path, json) {
-                        app.status_banner = Some(format!("Export failed: {e}"));
-                    } else {
-                        app.status_banner = Some(format!("Exported IR to {}", path.display()));
-                    }
-                }
-            });
-            if let Some(ref preview) = app.ir_preview_cache {
-                egui::ScrollArea::vertical()
-                    .id_salt("ir_preview_scroll")
-                    .max_height(145.0)
-                    .show(ui, |ui| {
-                        let snippet: String =
-                            preview.lines().take(42).collect::<Vec<_>>().join("\n");
-                        ui.label(RichText::new(snippet).monospace().size(9.5));
-                    });
-            }
-        });
-
-        // Column 2: Hardware Learning & Live Device Protocol
-        cols[1].vertical(|ui| {
-            ui.label(
-                RichText::new("Hardware Learning & Live Protocol")
-                    .strong()
-                    .color(ACCENT_EMERALD),
-            );
-            match app.learn_session.state.clone() {
-                HardwareLearnState::Idle => {
-                    ui.label(
-                        RichText::new(
-                            "Idle. Select an imported component and click 'Hardware Learn' to capture live GPIO/MIDI events.",
-                        )
-                        .size(10.5)
-                        .color(TEXT_MUTED),
-                    );
-                    if let Some(cid) = app.selected_components.first().cloned()
-                        && ui.button(format!("Learn Selected ({cid})")).clicked()
-                    {
-                        app.learn_session.start_listening(cid, "main");
-                    }
-                }
-                HardwareLearnState::Listening {
-                    target_component,
-                    target_slot,
-                } => {
-                    ui.label(
-                        RichText::new(format!(
-                            "LISTENING for {target_component}.{target_slot} — actuate control or send MIDI..."
-                        ))
-                        .color(ACCENT_AMBER)
-                        .strong(),
-                    );
-                    ui.horizontal(|ui| {
-                        if ui.small_button("Simulate RP2040 GP10 Event").clicked() {
-                            app.learn_session
-                                .feed_event(HardwareLearnEvent::McuGpioActivity {
-                                    mcu_ref: "U1".to_owned(),
-                                    gpio_name: "GP10".to_owned(),
-                                });
-                        }
-                        if ui.small_button("Cancel").clicked() {
-                            app.learn_session.cancel();
-                        }
-                    });
-                }
-                HardwareLearnState::Captured {
-                    target_component,
-                    target_slot,
-                    event,
-                } => {
-                    ui.label(
-                        RichText::new(format!(
-                            "CAPTURED for {target_component}.{target_slot}: {event:?}"
-                        ))
-                        .monospace()
-                        .size(10.0)
-                        .color(ACCENT_EMERALD),
-                    );
-                    if ui.small_button("Reset Learn Session").clicked() {
-                        app.learn_session.cancel();
-                    }
-                }
-            }
-        });
-    });
 }

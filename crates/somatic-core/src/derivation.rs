@@ -28,6 +28,7 @@ type BusGroupEntry = (
 #[derive(Clone, Debug)]
 struct TracedMcuSignal {
     mcu: McuNetEntry,
+    mcu_net_name: String,
     series_resistor: Option<String>,
     level_shifter: Option<(String, Option<f32>)>,
     via_unverified_harness: bool,
@@ -124,7 +125,7 @@ pub fn derive_topology(
         let mcu_def = defs[&mcu.id];
         let max_v = mcu_def.circuit_requirements.max_signal_voltage_v;
         for (net, node) in hardware.nets_for_component(&mcu.id) {
-            if net.is_power || net.is_ground {
+            if net.is_power || net.is_ground || is_synthetic_unconnected_net(net) {
                 continue;
             }
             if let Some(pin_spec) = mcu_def.find_mcu_pin(&node.pin_number, &node.pin_name) {
@@ -234,6 +235,7 @@ pub fn derive_topology(
             if let Some(entry) = mcu_net_map.get(&cur_net.name) {
                 return Some(TracedMcuSignal {
                     mcu: entry.clone(),
+                    mcu_net_name: cur_net.name.clone(),
                     series_resistor: series_r,
                     level_shifter: shifter,
                     via_unverified_harness: unverified,
@@ -409,6 +411,7 @@ pub fn derive_topology(
                     hardware,
                     &resistors,
                     &trace_to_mcu,
+                    &detect_pull_resistor,
                     &sr_in_net_map,
                     &mut mcu_pin_roles,
                     &mut topo,
@@ -458,6 +461,12 @@ pub fn derive_topology(
                 });
             }
         }
+        pin_usage.sort_by(|a, b| {
+            let pa = a.physical_pin.parse::<u32>().unwrap_or(u32::MAX);
+            let pb = b.physical_pin.parse::<u32>().unwrap_or(u32::MAX);
+            pa.cmp(&pb)
+                .then_with(|| a.physical_pin.cmp(&b.physical_pin))
+        });
         topo.mcus.push(DerivedMcu {
             component_id: mcu.id.clone(),
             reference: mcu.reference.clone(),
@@ -2054,19 +2063,21 @@ fn derive_button(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn derive_encoder(
+fn derive_encoder<'a>(
     comp: &ImportedComponent,
     def: &ComponentDefinition,
-    hardware: &ImportedHardware,
+    hardware: &'a ImportedHardware,
     resistors: &BTreeSet<ComponentId>,
     trace_to_mcu: &impl Fn(&ImportedNet) -> Option<TracedMcuSignal>,
+    detect_pull_resistor: &impl Fn(&ImportedNet) -> (DerivedPullMode, Option<String>),
     sr_net_to_signal: &BTreeMap<String, DerivedSignalSource>,
     mcu_pin_roles: &mut McuPinRoles,
     topo: &mut DerivedTopology,
 ) {
-    let mut resolve_role = |role: PinRole, suffix: &str| -> Option<DerivedSignalSource> {
-        let (net, _) = find_role_net(hardware, comp, def, role)?;
-        if net.is_ground || net.is_power {
+    let mut resolve_net = |net: &'a ImportedNet,
+                           suffix: &str|
+     -> Option<(DerivedSignalSource, &'a ImportedNet)> {
+        if net.is_ground || net.is_power || is_synthetic_unconnected_net(net) {
             return None;
         }
         if let Some(traced) = trace_to_mcu(net) {
@@ -2074,19 +2085,60 @@ fn derive_encoder(
             if let Some(e) = mcu_pin_roles.get_mut(&(mcu_id.clone(), pin.physical_pin.clone())) {
                 e.3 = format!("ENC {}.{}", comp.reference, suffix);
             }
-            return Some(DerivedSignalSource::McuGpio {
-                mcu_id,
-                mcu_ref,
-                pin_number: pin.physical_pin,
-                gpio_name: pin.gpio_name,
-            });
+            let resolved_net = hardware
+                .nets
+                .iter()
+                .find(|n| n.name == traced.mcu_net_name)
+                .unwrap_or(net);
+            return Some((
+                DerivedSignalSource::McuGpio {
+                    mcu_id,
+                    mcu_ref,
+                    pin_number: pin.physical_pin,
+                    gpio_name: pin.gpio_name,
+                },
+                resolved_net,
+            ));
         }
-        trace_to_sr_input(net, sr_net_to_signal, hardware, resistors).map(|(src, _)| src)
+        trace_to_sr_input(net, sr_net_to_signal, hardware, resistors)
     };
 
-    let ch_a = resolve_role(PinRole::EncoderA, "A");
-    let ch_b = resolve_role(PinRole::EncoderB, "B");
-    let sw = resolve_role(PinRole::EncoderSw1, "SW");
+    let ch_a = find_role_net(hardware, comp, def, PinRole::EncoderA)
+        .and_then(|(net, _)| resolve_net(net, "A"))
+        .map(|(src, _)| src);
+    let ch_b = find_role_net(hardware, comp, def, PinRole::EncoderB)
+        .and_then(|(net, _)| resolve_net(net, "B"))
+        .map(|(src, _)| src);
+
+    // Support push switch signal on EITHER Sw1 or Sw2, and infer active-low vs active-high
+    // from the opposing switch terminal rail or the pull resistor on the traced signal net.
+    let sw1_net = find_role_net(hardware, comp, def, PinRole::EncoderSw1).map(|(n, _)| n);
+    let sw2_net = find_role_net(hardware, comp, def, PinRole::EncoderSw2).map(|(n, _)| n);
+
+    let infer_polarity = |other: Option<&ImportedNet>, traced_net: &ImportedNet| -> Option<bool> {
+        if let Some(o) = other {
+            if o.is_ground {
+                return Some(true);
+            }
+            if o.is_power {
+                return Some(false);
+            }
+        }
+        match detect_pull_resistor(traced_net).0 {
+            DerivedPullMode::ExternalPullUp => Some(true),
+            DerivedPullMode::ExternalPullDown => Some(false),
+            _ => None,
+        }
+    };
+
+    let (push_switch, push_active_low) =
+        if let Some((src, traced_net)) = sw1_net.and_then(|n| resolve_net(n, "SW")) {
+            (Some(src), infer_polarity(sw2_net, traced_net))
+        } else if let Some((src, traced_net)) = sw2_net.and_then(|n| resolve_net(n, "SW")) {
+            (Some(src), infer_polarity(sw1_net, traced_net))
+        } else {
+            (None, None)
+        };
 
     match (ch_a, ch_b) {
         (Some(a), Some(b)) => {
@@ -2095,7 +2147,8 @@ fn derive_encoder(
                 reference: comp.reference.clone(),
                 channel_a: a,
                 channel_b: b,
-                push_switch: sw,
+                push_switch,
+                push_active_low,
             });
         }
         _ => {
@@ -2112,6 +2165,18 @@ fn derive_encoder(
             });
         }
     }
+}
+
+fn is_synthetic_unconnected_net(net: &ImportedNet) -> bool {
+    if net.nodes.len() > 1 {
+        return false;
+    }
+    let local = net
+        .name
+        .rsplit_once("::")
+        .map(|(_, tail)| tail)
+        .unwrap_or(&net.name);
+    local.starts_with("unconnected-(")
 }
 
 #[allow(clippy::too_many_arguments)]

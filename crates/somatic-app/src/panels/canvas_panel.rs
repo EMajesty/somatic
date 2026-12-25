@@ -1,14 +1,17 @@
 use crate::state::{CanvasDragState, SnapGuide, SomaticApp, WorkspaceMode};
 use crate::theme::{
-    ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_VIOLET, BG_CANVAS, BORDER_HAIRLINE,
-    TEXT_MUTED, TEXT_PRIMARY, rgb_to_color32,
+    ACCENT_AMBER, ACCENT_CYAN, ACCENT_EMERALD, ACCENT_ROSE, ACCENT_VIOLET, BG_CANVAS, BG_SURFACE,
+    BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, rgb_to_color32,
 };
-use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
+};
 use somatic_core::{
-    AlignMode, CapabilityKind, ComponentDefinition, ComponentId, DistributeAxis,
-    FootprintPrimitive, HardwareEvent, MountingPlane, OutlineShape, PlacementSource, RectMm,
-    SpatialLedEngine, SurfacePlacement, Vec2Mm,
+    AlignMode, BoardInstanceId, CapabilityKind, ComponentDefinition, ComponentId, DistributeAxis,
+    FootprintPrimitive, HardwareEvent, MidiAction, MountingPlane, OutlineShape, PlacementSource,
+    RectMm, SpatialLedEngine, SurfacePlacement, Vec2Mm,
 };
+use somatic_kicad::{build_kicad_example_project, build_modular_example_project};
 use std::collections::BTreeMap;
 
 const RULER_THICKNESS: f32 = 22.0;
@@ -65,7 +68,8 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
     if response.hovered() {
         let scroll_delta = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll_delta.abs() > 0.1 {
-            let mut handled_encoder_wheel = false;
+            // Scroll wheel in Simulate mode: turn hovered encoder OR adjust hovered analog pot/fader
+            let mut handled_sim_wheel = false;
             if app.workspace_mode == WorkspaceMode::Simulate
                 && let Some(cursor_mm) = app.viewport.cursor_mm
                 && let Some(hit_id) = hit_test_placement(app, cursor_mm)
@@ -74,21 +78,41 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     &app.resolved.hardware,
                     &app.registry,
                 )
-                && let Some(slot) = def
+            {
+                if let Some(slot) = def
                     .capabilities
                     .iter()
                     .find(|c| matches!(c.kind, CapabilityKind::RotaryEncoder { .. }))
-            {
-                let steps = if scroll_delta > 0.0 { 1 } else { -1 };
-                app.dispatch_engine_event(HardwareEvent::EncoderDelta {
-                    component_id: hit_id,
-                    slot_id: slot.id.clone(),
-                    steps,
-                });
-                handled_encoder_wheel = true;
+                {
+                    let steps = if scroll_delta > 0.0 { 1 } else { -1 };
+                    app.dispatch_engine_event(HardwareEvent::EncoderDelta {
+                        component_id: hit_id,
+                        slot_id: slot.id.clone(),
+                        steps,
+                    });
+                    handled_sim_wheel = true;
+                } else if let Some(slot) = def
+                    .capabilities
+                    .iter()
+                    .find(|c| matches!(c.kind, CapabilityKind::AnalogInput { .. }))
+                {
+                    let cur = app
+                        .engine
+                        .control_values
+                        .get(&hit_id)
+                        .copied()
+                        .unwrap_or(0.5);
+                    let step = if scroll_delta > 0.0 { 0.04 } else { -0.04 };
+                    app.dispatch_engine_event(HardwareEvent::AnalogChange {
+                        component_id: hit_id,
+                        slot_id: slot.id.clone(),
+                        raw_value: (cur + step).clamp(0.0, 1.0),
+                    });
+                    handled_sim_wheel = true;
+                }
             }
 
-            if !handled_encoder_wheel {
+            if !handled_sim_wheel {
                 let factor = (1.0 + scroll_delta * 0.0025).clamp(0.75, 1.35);
                 let old_zoom = app.viewport.zoom_px_per_mm;
                 let new_zoom = (old_zoom * factor).clamp(0.6, 24.0);
@@ -140,10 +164,26 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
     }
 
     let evaluated_leds = if app.viewport.show_led_preview {
-        SpatialLedEngine::evaluate(&app.project, &app.registry, &app.led_runtime, &app.engine)
+        SpatialLedEngine::evaluate_with_topology(
+            &app.project,
+            Some(&app.derived),
+            &app.registry,
+            &app.led_runtime,
+            &app.engine,
+        )
     } else {
         Vec::new()
     };
+
+    let sim_key_map: BTreeMap<ComponentId, &'static str> =
+        if app.workspace_mode == WorkspaceMode::Simulate && app.sim_keyboard_enabled {
+            app.sim_keyboard_bindings()
+                .into_iter()
+                .map(|(_, lbl, cid, _, _)| (cid, lbl))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
 
     // Draw Internal PCB ICs first, then Front Panel & Virtual controls
     let placements_snap = app.project.layout.placements.clone();
@@ -155,7 +195,7 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 &app.registry,
             ) && def.mounting == MountingPlane::InternalPcb
             {
-                draw_placement(&canvas_painter, canvas_rect, app, pl, def, true);
+                draw_placement(&canvas_painter, canvas_rect, app, pl, def, true, None);
             }
         }
     }
@@ -169,7 +209,8 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
             continue;
         };
         if def.mounting != MountingPlane::InternalPcb {
-            draw_placement(&canvas_painter, canvas_rect, app, pl, def, false);
+            let key_hint = sim_key_map.get(&pl.component_id).copied();
+            draw_placement(&canvas_painter, canvas_rect, app, pl, def, false, key_hint);
         }
     }
 
@@ -305,6 +346,58 @@ pub fn show_canvas_panel(app: &mut SomaticApp, ui: &mut Ui) {
     }
 
     draw_rulers(&painter, available, canvas_rect, app);
+
+    // Guided Getting Started overlay when the project is completely blank
+    if app.project.system.designs.is_empty() && app.project.layout.placements.is_empty() {
+        let card_size = Vec2::new(370.0, 172.0);
+        let card_rect = Rect::from_center_size(canvas_rect.center(), card_size);
+        let mut child_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(card_rect)
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+        );
+        egui::Frame::new()
+            .fill(BG_SURFACE)
+            .stroke(Stroke::new(1.2_f32, ACCENT_CYAN))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(14.0)
+            .show(&mut child_ui, |ui| {
+                ui.label(
+                    RichText::new("Start a Somatic Controller Project")
+                        .strong()
+                        .size(14.0)
+                        .color(ACCENT_CYAN),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "1. Import one or more KiCad schematics (.kicad_sch / .net)\n2. Attach optional .kicad_pcb files & instantiate repeated boards\n3. Link board connectors, assign MIDI behaviour, and simulate",
+                    )
+                    .size(11.0)
+                    .color(TEXT_MUTED),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new("+ Import KiCad Schematic...").strong().color(ACCENT_EMERALD))
+                        .clicked()
+                    {
+                        app.action_import_schematic_for(None);
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.small_button("Load Modular Example").clicked() {
+                        let proj = build_modular_example_project(&app.registry);
+                        app.load_project(proj, None);
+                    }
+                    if ui.small_button("Load Somatic M1 Example").clicked() {
+                        let proj = build_kicad_example_project(&app.registry);
+                        app.load_project(proj, None);
+                    }
+                });
+            });
+    }
 }
 
 fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
@@ -312,122 +405,170 @@ fn show_canvas_toolbar(app: &mut SomaticApp, ui: &mut Ui) {
         let is_design = app.workspace_mode == WorkspaceMode::Design;
         if ui
             .selectable_label(is_design, "Design")
-            .on_hover_text("Arrange surface placements, groups & composites (Key: 1)")
+            .on_hover_text("Arrange boards, surface controls, groups & composites (Key: 1)")
             .clicked()
         {
-            app.workspace_mode = WorkspaceMode::Design;
+            app.set_workspace_mode(WorkspaceMode::Design);
         }
         if ui
-            .selectable_label(!is_design, "Simulate")
+            .selectable_label(!is_design, RichText::new("Simulate").color(if !is_design { ACCENT_EMERALD } else { TEXT_PRIMARY }))
             .on_hover_text(
-                "Press/release buttons & pads, drag faders/pots, scroll/drag encoders via ControllerEngine (Key: 2)",
+                "Play controls via mouse or keyboard (Z.. / A.. / Q..), test MIDI & LEDs (Key: 2)",
             )
             .clicked()
         {
-            app.workspace_mode = WorkspaceMode::Simulate;
+            app.set_workspace_mode(WorkspaceMode::Simulate);
         }
 
         ui.separator();
 
-        if ui
-            .small_button("Fit")
-            .on_hover_text("Zoom to fit enclosure (F)")
-            .clicked()
-        {
-            app.viewport.fit_requested = true;
-        }
-        ui.toggle_value(&mut app.project.layout.snap_to_grid, "Snap");
-        egui::ComboBox::from_id_salt("grid_pitch_cb")
-            .width(58.0)
-            .selected_text(format!("{}mm", app.project.layout.grid_pitch_mm))
-            .show_ui(ui, |ui| {
-                for pitch in [1.0f32, 2.54, 5.0, 10.0] {
-                    ui.selectable_value(
-                        &mut app.project.layout.grid_pitch_mm,
-                        pitch,
-                        format!("{pitch} mm"),
-                    );
-                }
-            });
-        ui.toggle_value(&mut app.viewport.show_led_preview, "LEDs");
-        ui.toggle_value(&mut app.viewport.show_pcb_assemblies, "PCBs");
-        ui.toggle_value(&mut app.viewport.show_pcb_ics, "ICs");
-        ui.toggle_value(&mut app.viewport.show_composites, "Composites");
-        ui.toggle_value(&mut app.viewport.show_labels, "Labels");
-
-        ui.separator();
-
-        let n_sel = app.selected_components.len();
-        if ui
-            .add_enabled(n_sel >= 1, egui::Button::new("Rot 90°").small())
-            .on_hover_text("Rotate selection 90° (R)")
-            .clicked()
-        {
-            app.rotate_selection(90.0);
-        }
-        if ui
-            .add_enabled(n_sel >= 1, egui::Button::new("Unplace").small())
-            .on_hover_text("Return imported parts to Unplaced list (or delete virtual controls)")
-            .clicked()
-        {
-            app.unplace_selection();
-        }
-        if ui
-            .add_enabled(n_sel >= 2, egui::Button::new("Group").small())
-            .on_hover_text("Visual group selection (Ctrl+G)")
-            .clicked()
-        {
-            let ids = app.selected_components.clone();
-            let grp_num = app.project.layout.groups.len() + 1;
-            app.apply_mutation("Group components", |p| {
-                p.layout.group_components(&ids, format!("Group {grp_num}"));
-            });
-        }
-        if ui
-            .add_enabled(n_sel >= 1, egui::Button::new("Ungroup").small())
-            .clicked()
-        {
-            let ids = app.selected_components.clone();
-            app.apply_mutation("Ungroup components", |p| {
-                p.layout.ungroup_components(&ids);
-            });
-        }
-
-        if n_sel >= 2 {
+        if is_design {
+            ui.toggle_value(&mut app.viewport.move_boards_tool, "Move Boards")
+                .on_hover_text("Drag PCB assemblies directly on canvas (or Alt+Drag any board)");
+            if ui
+                .small_button("Fit")
+                .on_hover_text("Zoom to fit enclosure (F)")
+                .clicked()
+            {
+                app.viewport.fit_requested = true;
+            }
+            ui.toggle_value(&mut app.project.layout.snap_to_grid, "Snap");
+            egui::ComboBox::from_id_salt("grid_pitch_cb")
+                .width(54.0)
+                .selected_text(format!("{}mm", app.project.layout.grid_pitch_mm))
+                .show_ui(ui, |ui| {
+                    for pitch in [1.0f32, 2.54, 5.0, 10.0] {
+                        ui.selectable_value(
+                            &mut app.project.layout.grid_pitch_mm,
+                            pitch,
+                            format!("{pitch} mm"),
+                        );
+                    }
+                });
+        } else {
+            ui.toggle_value(&mut app.sim_keyboard_enabled, "Keys")
+                .on_hover_text("Play surface buttons & pads with Z.. / A.. / Q.. keys (Tab = cycle layer, Esc = release)");
+            if ui.small_button("Fit").clicked() {
+                app.viewport.fit_requested = true;
+            }
             ui.separator();
-            let ids = app.selected_components.clone();
-            let reg = app.registry.clone();
-            for (lbl, mode) in [
-                ("L", AlignMode::Left),
-                ("CX", AlignMode::CenterX),
-                ("R", AlignMode::Right),
-                ("T", AlignMode::Top),
-                ("CY", AlignMode::CenterY),
-                ("B", AlignMode::Bottom),
-            ] {
+            // Quick Layer pills in Simulate mode
+            let layers_snap = app.project.behaviour.layers.clone();
+            for l in &layers_snap {
+                let active = app.engine.active_layer == l.id;
                 if ui
-                    .small_button(lbl)
-                    .on_hover_text(format!("Align {mode:?}"))
+                    .selectable_label(active, RichText::new(&l.name).size(10.5))
                     .clicked()
                 {
-                    let hw_snap = app.resolved.hardware.clone();
-                    app.apply_mutation(format!("Align {mode:?}"), |p| {
-                        p.layout.align_components(&ids, mode, &hw_snap, &reg);
-                    });
+                    app.engine.set_active_layer(l.id.clone());
                 }
             }
-            if n_sel >= 3 {
-                if ui.small_button("Dist H").clicked() {
-                    app.apply_mutation("Distribute horizontal", |p| {
-                        p.layout
-                            .distribute_components(&ids, DistributeAxis::Horizontal);
+            // Quick Modifier toggle pills in Simulate mode
+            if !app.project.behaviour.modifiers.is_empty() {
+                ui.separator();
+                let mods_snap = app.project.behaviour.modifiers.clone();
+                for m in &mods_snap {
+                    let mut active = app.engine.active_modifiers.contains(&m.id);
+                    if ui
+                        .toggle_value(&mut active, RichText::new(&m.name).size(10.5).color(ACCENT_AMBER))
+                        .changed()
+                    {
+                        if active {
+                            app.engine.active_modifiers.insert(m.id.clone());
+                        } else {
+                            app.engine.active_modifiers.remove(&m.id);
+                        }
+                    }
+                }
+            }
+            ui.separator();
+            if ui
+                .small_button(RichText::new("Panic").color(ACCENT_ROSE))
+                .on_hover_text("Release all active notes & send CC 123 All Notes Off (Esc)")
+                .clicked()
+            {
+                app.panic_all_notes_off();
+            }
+        }
+
+        ui.separator();
+        ui.toggle_value(&mut app.viewport.show_led_preview, "LEDs");
+        ui.menu_button("View ▾", |ui| {
+            ui.checkbox(&mut app.viewport.show_pcb_assemblies, "PCB Outlines");
+            ui.checkbox(&mut app.viewport.show_pcb_ics, "Internal PCB ICs");
+            ui.checkbox(&mut app.viewport.show_composites, "Composite Links");
+            ui.checkbox(&mut app.viewport.show_groups, "Visual Groups");
+            ui.checkbox(&mut app.viewport.show_labels, "Component Labels");
+            ui.checkbox(&mut app.viewport.show_midi_badges, "MIDI Badges");
+            ui.checkbox(&mut app.viewport.show_dimensions, "Enclosure Dimensions");
+        });
+
+        if is_design {
+            let n_sel = app.selected_components.len();
+            if n_sel >= 1 {
+                ui.separator();
+                if ui
+                    .small_button("Rot 90°")
+                    .on_hover_text("Rotate selection 90° (R)")
+                    .clicked()
+                {
+                    app.rotate_selection(90.0);
+                }
+                if ui
+                    .small_button("Unplace")
+                    .on_hover_text("Return imported parts to Unplaced list (Del)")
+                    .clicked()
+                {
+                    app.unplace_selection();
+                }
+            }
+            if n_sel >= 2 {
+                if ui
+                    .small_button("Group")
+                    .on_hover_text("Visual group selection (Ctrl+G)")
+                    .clicked()
+                {
+                    let ids = app.selected_components.clone();
+                    let grp_num = app.project.layout.groups.len() + 1;
+                    app.apply_mutation("Group components", |p| {
+                        p.layout.group_components(&ids, format!("Group {grp_num}"));
                     });
                 }
-                if ui.small_button("Dist V").clicked() {
-                    app.apply_mutation("Distribute vertical", |p| {
-                        p.layout
-                            .distribute_components(&ids, DistributeAxis::Vertical);
-                    });
+                ui.separator();
+                let ids = app.selected_components.clone();
+                let reg = app.registry.clone();
+                for (lbl, mode) in [
+                    ("L", AlignMode::Left),
+                    ("CX", AlignMode::CenterX),
+                    ("R", AlignMode::Right),
+                    ("T", AlignMode::Top),
+                    ("CY", AlignMode::CenterY),
+                    ("B", AlignMode::Bottom),
+                ] {
+                    if ui
+                        .small_button(lbl)
+                        .on_hover_text(format!("Align {mode:?}"))
+                        .clicked()
+                    {
+                        let hw_snap = app.resolved.hardware.clone();
+                        app.apply_mutation(format!("Align {mode:?}"), |p| {
+                            p.layout.align_components(&ids, mode, &hw_snap, &reg);
+                        });
+                    }
+                }
+                if n_sel >= 3 {
+                    if ui.small_button("Dist H").clicked() {
+                        app.apply_mutation("Distribute horizontal", |p| {
+                            p.layout
+                                .distribute_components(&ids, DistributeAxis::Horizontal);
+                        });
+                    }
+                    if ui.small_button("Dist V").clicked() {
+                        app.apply_mutation("Distribute vertical", |p| {
+                            p.layout
+                                .distribute_components(&ids, DistributeAxis::Vertical);
+                        });
+                    }
                 }
             }
         }
@@ -528,13 +669,28 @@ fn handle_canvas_interaction(
         }
     }
 
-    // Drag start: move placements or start marquee box
+    // Drag start: move board instance, move placements, or start marquee box
+    let alt_held = ui.input(|i| i.modifiers.alt);
     if response.drag_started_by(egui::PointerButton::Primary)
         && let Some(pos) = response.interact_pointer_pos()
         && canvas_rect.contains(pos)
     {
         let world = to_world(pos);
-        if let Some(hit_id) = hit_test_placement(app, world) {
+        if (app.viewport.move_boards_tool || alt_held)
+            && let Some(inst_id) = hit_test_board_instance(app, world)
+            && let Some(inst) = app.project.system.instance(&inst_id)
+            && !inst.locked
+        {
+            let initial_origin_mm = inst.origin_mm;
+            let iname = inst.name.clone();
+            app.history
+                .begin_transaction(format!("Move board '{iname}'"), app.project.clone());
+            app.viewport.drag = CanvasDragState::MovingBoardInstance {
+                instance_id: inst_id,
+                start_pointer_mm: world,
+                initial_origin_mm,
+            };
+        } else if let Some(hit_id) = hit_test_placement(app, world) {
             if !app.selected_components.contains(&hit_id) {
                 app.selected_components = vec![hit_id];
             }
@@ -570,6 +726,24 @@ fn handle_canvas_interaction(
     {
         let world = to_world(pos);
         match app.viewport.drag.clone() {
+            CanvasDragState::MovingBoardInstance {
+                instance_id,
+                start_pointer_mm,
+                initial_origin_mm,
+            } => {
+                let mut next_origin = initial_origin_mm + (world - start_pointer_mm);
+                if app.project.layout.snap_to_grid {
+                    next_origin = next_origin.snap_to_grid(app.project.layout.grid_pitch_mm);
+                }
+                if let Some(inst) = app.project.system.instance(&instance_id).cloned() {
+                    app.project.transform_board_instance(
+                        &instance_id,
+                        next_origin,
+                        inst.rotation_deg,
+                        inst.orientation,
+                    );
+                }
+            }
             CanvasDragState::MovingComponents {
                 start_pointer_mm,
                 initial_positions,
@@ -632,10 +806,10 @@ fn handle_canvas_interaction(
 
     if response.drag_stopped() {
         match app.viewport.drag.clone() {
-            CanvasDragState::MovingComponents { .. } => {
+            CanvasDragState::MovingComponents { .. }
+            | CanvasDragState::MovingBoardInstance { .. } => {
                 app.history.commit_transaction(&app.project);
                 app.dirty = true;
-                app.ir_preview_cache = None;
                 app.revalidate();
             }
             CanvasDragState::Marquee {
@@ -689,7 +863,30 @@ fn handle_simulate_interaction(
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_released = ui.input(|i| i.pointer.primary_released());
 
-    // Pointer DOWN on canvas -> start press, pressure strike, analog drag, or encoder turn
+    // Double-click in Simulate mode resets an analog control to center (0.5)
+    if response.double_clicked_by(egui::PointerButton::Primary)
+        && let Some(pos) = response.interact_pointer_pos()
+        && canvas_rect.contains(pos)
+        && let Some(hit_id) = hit_test_placement(app, to_world(pos))
+        && let Some(def) = app
+            .project
+            .layout
+            .resolve_definition(&hit_id, &app.resolved.hardware, &app.registry)
+            .cloned()
+        && let Some(slot) = def
+            .capabilities
+            .iter()
+            .find(|c| matches!(c.kind, CapabilityKind::AnalogInput { .. }))
+    {
+        app.dispatch_engine_event(HardwareEvent::AnalogChange {
+            component_id: hit_id,
+            slot_id: slot.id.clone(),
+            raw_value: 0.5,
+        });
+        return;
+    }
+
+    // Pointer DOWN on canvas -> start press, pressure strike, analog drag, or encoder turn/click
     if primary_pressed
         && let Some(pos) = ui.ctx().pointer_latest_pos()
         && canvas_rect.contains(pos)
@@ -725,29 +922,33 @@ fn handle_simulate_interaction(
                     .iter()
                     .find(|c| matches!(c.kind, CapabilityKind::RotaryEncoder { .. }))
                 {
-                    // Shift+Click on an encoder actuates its push switch; normal drag turns it!
+                    let push_slot_id = def
+                        .capabilities
+                        .iter()
+                        .find(|c| matches!(c.kind, CapabilityKind::DigitalInput { .. }))
+                        .map(|s| s.id.clone());
+                    // Shift+Click holds push switch continuously; normal short click triggers push switch on release, drag turns encoder!
                     if ui.input(|i| i.modifiers.shift)
-                        && let Some(push_slot) = def
-                            .capabilities
-                            .iter()
-                            .find(|c| matches!(c.kind, CapabilityKind::DigitalInput { .. }))
+                        && let Some(ref ps) = push_slot_id
                     {
                         app.dispatch_engine_event(HardwareEvent::DigitalChange {
                             component_id: hit_id.clone(),
-                            slot_id: push_slot.id.clone(),
+                            slot_id: ps.clone(),
                             pressed: true,
                         });
                         app.viewport.drag = CanvasDragState::SimulatingPress {
                             component_id: hit_id,
-                            slot_id: push_slot.id.clone(),
+                            slot_id: ps.clone(),
                             is_pressure: false,
                         };
                     } else {
                         app.viewport.drag = CanvasDragState::SimulatingEncoder {
                             component_id: hit_id,
                             slot_id: slot.id.clone(),
+                            push_slot_id,
                             last_screen_y: pos.y,
                             accum_px: 0.0,
+                            total_drag_px: 0.0,
                         };
                     }
                 } else if let Some(slot) = def
@@ -808,8 +1009,10 @@ fn handle_simulate_interaction(
             CanvasDragState::SimulatingEncoder {
                 component_id,
                 slot_id,
+                push_slot_id,
                 last_screen_y,
                 accum_px,
+                total_drag_px,
             } => {
                 let dy = last_screen_y - pos.y;
                 let total = accum_px + dy;
@@ -826,8 +1029,10 @@ fn handle_simulate_interaction(
                 app.viewport.drag = CanvasDragState::SimulatingEncoder {
                     component_id,
                     slot_id,
+                    push_slot_id,
                     last_screen_y: pos.y,
                     accum_px: rem,
+                    total_drag_px: total_drag_px + dy.abs(),
                 };
             }
             CanvasDragState::SimulatingPress {
@@ -855,30 +1060,65 @@ fn handle_simulate_interaction(
         }
     }
 
-    // Pointer RELEASED -> proper release event (NoteOff / Momentary Layer return / Modifier off)
-    if primary_released {
-        if let CanvasDragState::SimulatingPress {
-            component_id,
-            slot_id,
-            is_pressure,
-        } = app.viewport.drag.clone()
-        {
-            if is_pressure {
-                app.dispatch_engine_event(HardwareEvent::PressureChange {
-                    component_id,
-                    slot_id,
-                    force: 0.0,
+    // Pointer RELEASED (or no longer down!) -> reliable release event (zero stuck notes!)
+    if primary_released || !primary_down {
+        match app.viewport.drag.clone() {
+            CanvasDragState::SimulatingPress {
+                component_id,
+                slot_id,
+                is_pressure,
+            } => {
+                if is_pressure {
+                    app.dispatch_engine_event(HardwareEvent::PressureChange {
+                        component_id,
+                        slot_id,
+                        force: 0.0,
+                    });
+                } else {
+                    app.dispatch_engine_event(HardwareEvent::DigitalChange {
+                        component_id,
+                        slot_id,
+                        pressed: false,
+                    });
+                }
+                app.viewport.drag = CanvasDragState::None;
+            }
+            CanvasDragState::SimulatingEncoder {
+                component_id,
+                push_slot_id: Some(ps),
+                total_drag_px,
+                ..
+            } if primary_released && total_drag_px < 4.0 => {
+                // Short click on an encoder actuates its push switch cleanly (press + release)
+                app.dispatch_engine_event(HardwareEvent::DigitalChange {
+                    component_id: component_id.clone(),
+                    slot_id: ps.clone(),
+                    pressed: true,
                 });
-            } else {
                 app.dispatch_engine_event(HardwareEvent::DigitalChange {
                     component_id,
-                    slot_id,
+                    slot_id: ps,
                     pressed: false,
                 });
+                app.viewport.drag = CanvasDragState::None;
             }
+            CanvasDragState::SimulatingAnalog { .. }
+            | CanvasDragState::SimulatingEncoder { .. } => {
+                app.viewport.drag = CanvasDragState::None;
+            }
+            _ => {}
         }
-        app.viewport.drag = CanvasDragState::None;
     }
+}
+
+fn hit_test_board_instance(app: &SomaticApp, world_mm: Vec2Mm) -> Option<BoardInstanceId> {
+    app.project
+        .system
+        .rendered_boards()
+        .into_iter()
+        .rev()
+        .find(|b| b.visible && b.bounds_mm.contains_point(world_mm))
+        .map(|b| b.instance_id)
 }
 
 fn hit_test_placement(app: &SomaticApp, world_mm: Vec2Mm) -> Option<ComponentId> {
@@ -1207,6 +1447,7 @@ fn draw_placement(
     pl: &SurfacePlacement,
     def: &ComponentDefinition,
     is_pcb_ic: bool,
+    sim_key_hint: Option<&str>,
 ) {
     let zoom = app.viewport.zoom_px_per_mm;
     let pan = app.viewport.pan_mm;
@@ -1216,7 +1457,18 @@ fn draw_placement(
         .control_values
         .get(&pl.component_id)
         .copied()
-        .unwrap_or(0.5);
+        .unwrap_or(
+            if def.capabilities.iter().any(|c| {
+                matches!(
+                    c.kind,
+                    CapabilityKind::AnalogInput { .. } | CapabilityKind::RotaryEncoder { .. }
+                )
+            }) {
+                0.5
+            } else {
+                0.0
+            },
+        );
     let label = app
         .project
         .layout
@@ -1390,6 +1642,26 @@ fn draw_placement(
                 let r = *radius_mm * zoom;
                 painter.circle_filled(c, r, Color32::from_rgb(48, 55, 68));
                 painter.circle_stroke(c, r, Stroke::new(1.2_f32, Color32::from_rgb(138, 152, 172)));
+                // Subtle value indicator arc around potentiometer / encoder perimeter
+                let start_deg = -135.0 - 90.0 + pl.rotation_deg;
+                let sweep_deg = sim_val.clamp(0.0, 1.0) * 270.0;
+                let segs = ((sweep_deg / 18.0).ceil() as usize).max(1);
+                let arc_col = if *has_pointer {
+                    ACCENT_AMBER
+                } else {
+                    ACCENT_CYAN
+                };
+                if sim_val > 0.01 {
+                    let mut pts = Vec::with_capacity(segs + 1);
+                    for s in 0..=segs {
+                        let a = (start_deg + sweep_deg * (s as f32 / segs as f32)).to_radians();
+                        pts.push(Pos2::new(
+                            c.x + a.cos() * (r + 1.4),
+                            c.y + a.sin() * (r + 1.4),
+                        ));
+                    }
+                    painter.add(egui::Shape::line(pts, Stroke::new(1.6_f32, arc_col)));
+                }
                 painter.circle_filled(c, r * 0.72, Color32::from_rgb(36, 42, 52));
                 if *has_pointer {
                     let angle = (-135.0 + sim_val * 270.0 - 90.0 + pl.rotation_deg).to_radians();
@@ -1471,7 +1743,94 @@ fn draw_placement(
         }
     }
 
-    if app.viewport.show_labels && zoom > 1.4 && !def.has_led_emitters() {
+    // Active MIDI / Pressure actuation highlight for digital switches and FSR pads
+    if !is_pcb_ic
+        && sim_val > 0.05
+        && def.capabilities.iter().any(|c| {
+            matches!(
+                c.kind,
+                CapabilityKind::DigitalInput { .. } | CapabilityKind::PressureSensor { .. }
+            )
+        })
+        && !def
+            .capabilities
+            .iter()
+            .any(|c| matches!(c.kind, CapabilityKind::RotaryEncoder { .. }))
+    {
+        let alpha = (sim_val.clamp(0.0, 1.0) * 95.0) as u8;
+        painter.rect_filled(
+            outer_rect.shrink(1.5),
+            CornerRadius::same(3),
+            Color32::from_rgba_unmultiplied(56, 189, 248, alpha),
+        );
+    }
+
+    // Compact MIDI binding badge (e.g. "N36", "CC16", "LYR") on controls when zoomed in
+    if !is_pcb_ic
+        && app.viewport.show_midi_badges
+        && zoom >= 2.0
+        && let Some(primary_slot) = def.primary_midi_slot_id()
+        && let Some(binding) = app.project.behaviour.resolve_binding(
+            &pl.component_id,
+            primary_slot,
+            &app.engine.active_layer,
+            app.engine.active_modifier(),
+        )
+    {
+        let badge = match &binding.action {
+            MidiAction::Note { note, .. } => Some((format!("N{note}"), ACCENT_CYAN)),
+            MidiAction::ControlChange { cc, .. } => Some((format!("C{cc}"), ACCENT_EMERALD)),
+            MidiAction::ProgramChange { program, .. } => {
+                Some((format!("P{program}"), ACCENT_VIOLET))
+            }
+            MidiAction::PitchBend { .. } => Some(("PB".to_owned(), ACCENT_AMBER)),
+            MidiAction::LayerSwitch { .. } => Some(("LYR".to_owned(), ACCENT_AMBER)),
+            MidiAction::ModifierAction { .. } => Some(("MOD".to_owned(), ACCENT_AMBER)),
+            _ => None,
+        };
+        if let Some((txt, col)) = badge {
+            painter.text(
+                outer_rect.right_top() + Vec2::new(-2.0, 2.0),
+                Align2::RIGHT_TOP,
+                txt,
+                FontId::monospace((2.1 * zoom).clamp(7.0, 9.5)),
+                col,
+            );
+        }
+    }
+
+    // Playable keyboard shortcut keycap hint in Simulate mode (e.g. "[Z]", "[X]")
+    if let Some(key_lbl) = sim_key_hint
+        && zoom >= 1.6
+    {
+        let cap_rect = Rect::from_min_size(
+            outer_rect.left_top() + Vec2::new(2.0, 2.0),
+            Vec2::new(14.0, 12.0),
+        );
+        painter.rect_filled(
+            cap_rect,
+            CornerRadius::same(2),
+            Color32::from_rgba_unmultiplied(12, 18, 28, 210),
+        );
+        painter.rect_stroke(
+            cap_rect,
+            CornerRadius::same(2),
+            Stroke::new(0.8_f32, ACCENT_EMERALD),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            cap_rect.center(),
+            Align2::CENTER_CENTER,
+            key_lbl,
+            FontId::monospace(8.5),
+            ACCENT_EMERALD,
+        );
+    }
+
+    if app.viewport.show_labels
+        && zoom > 1.4
+        && (!def.has_led_emitters() || def.has_midi_capabilities())
+    {
         let label_col = if selected {
             ACCENT_AMBER
         } else if is_pcb_ic {
