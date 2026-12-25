@@ -248,7 +248,7 @@ impl SomaticApp {
             .add_filter("KiCad Schematic / Netlist", &["kicad_sch", "net"])
             .pick_file()
         {
-            match import_schematic_path(&path, &self.registry, true) {
+            match import_schematic_path(&path, &self.registry) {
                 Ok(hw) => {
                     let plan = plan_schematic_reimport(&self.project, hw, &self.registry);
                     self.pending_schematic_reimport = Some(plan);
@@ -568,16 +568,48 @@ impl SomaticApp {
                             ),
                         );
                     });
+                    if plan.has_blocking_conflicts() {
+                        ui.label(
+                            RichText::new(format!(
+                                "BLOCKING CONFLICTS ({}): resolve duplicates in KiCad before applying!",
+                                plan.conflicts.len()
+                            ))
+                            .strong()
+                            .color(ACCENT_ROSE),
+                        );
+                    }
                     ui.add_space(4.0);
 
                     egui::ScrollArea::vertical()
                         .max_height(260.0)
                         .show(ui, |ui| {
+                            for c in &plan.conflicts {
+                                ui.label(
+                                    RichText::new(format!("! [{}] {}", c.kind, c.message))
+                                        .monospace()
+                                        .size(10.5)
+                                        .color(ACCENT_ROSE),
+                                );
+                            }
+                            for rep in &plan.replaced {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "⇄ {} replaced: {} -> {} ({} binding(s) need review)",
+                                        rep.reference,
+                                        rep.old_definition,
+                                        rep.new_definition,
+                                        rep.affected_bindings
+                                    ))
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(ACCENT_AMBER),
+                                );
+                            }
                             for a in &plan.added {
                                 ui.label(
                                     RichText::new(format!(
-                                        "+ {} ({}) -> {}",
-                                        a.reference, a.value, a.definition_id
+                                        "+ {} ({}) [{}] -> {}",
+                                        a.reference, a.value, a.sheet_path, a.definition_id
                                     ))
                                     .monospace()
                                     .size(10.5)
@@ -624,8 +656,12 @@ impl SomaticApp {
 
                     ui.separator();
                     ui.horizontal(|ui| {
+                        let can_apply = !plan.has_blocking_conflicts();
                         if ui
-                            .button("Apply Import (Preserves Stable Identities)")
+                            .add_enabled(
+                                can_apply,
+                                egui::Button::new("Apply Import (Preserves Stable Identities)"),
+                            )
                             .clicked()
                         {
                             apply_now = true;
@@ -672,10 +708,21 @@ impl SomaticApp {
                         .color(ACCENT_EMERALD),
                     );
                     ui.label(format!(
-                        "Matched {} schematic footprint(s); {} unmatched footprints.",
+                        "Matched {} footprint(s); {} ambiguous; {} duplicate; {} unmatched.",
                         plan.matched.len(),
+                        plan.ambiguous_matches.len(),
+                        plan.duplicate_footprints.len(),
                         plan.unmatched_footprints.len()
                     ));
+                    if !plan.ambiguous_matches.is_empty() || !plan.duplicate_footprints.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "Ambiguous/duplicate footprints were skipped (Somatic never guesses).",
+                            )
+                            .size(10.5)
+                            .color(ACCENT_AMBER),
+                        );
+                    }
                     if manual_conflicts > 0 {
                         ui.checkbox(
                             &mut overwrite_manual,
@@ -685,7 +732,23 @@ impl SomaticApp {
                         );
                     }
                     ui.separator();
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        for amb in &plan.ambiguous_matches {
+                            ui.label(
+                                RichText::new(format!("? [AMBIGUOUS] {}: {}", amb.footprint_ref, amb.reason))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(ACCENT_AMBER),
+                            );
+                        }
+                        for dup in &plan.duplicate_footprints {
+                            ui.label(
+                                RichText::new(format!("! [DUPLICATE] {dup}"))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(ACCENT_ROSE),
+                            );
+                        }
                         for m in &plan.matched {
                             let tag = if m.was_manual_override {
                                 " [MANUAL]"

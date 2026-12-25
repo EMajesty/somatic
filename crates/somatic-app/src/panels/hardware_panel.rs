@@ -29,9 +29,9 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 let cli_str = app
                     .kicad_cli_version
                     .as_deref()
-                    .map(|v| format!("kicad-cli: {v}"))
+                    .map(|v| format!("kicad-cli: {v} (authoritative)"))
                     .unwrap_or_else(|| {
-                        "kicad-cli: not in PATH (native .kicad_sch parser active)".to_owned()
+                        "kicad-cli: not in PATH (install KiCad 8+ to import .kicad_sch directly, or import .net)".to_owned()
                     });
                 ui.label(
                     RichText::new(cli_str)
@@ -42,10 +42,16 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
             });
 
             if let Some(src) = app.project.hardware.sources.first() {
+                let rev_str = src
+                    .revision
+                    .as_deref()
+                    .map(|r| format!("  |  Rev {r}"))
+                    .unwrap_or_default();
                 ui.label(
                     RichText::new(format!(
-                        "Source: {}  |  Importer: {}  |  {} components, {} nets",
+                        "Source: {}{rev_str}  |  {} sheet(s)  |  Importer: {}  |  {} components, {} nets",
                         src.path,
+                        src.sheet_count,
                         src.importer,
                         app.project.hardware.components.len(),
                         app.project.hardware.nets.len()
@@ -72,9 +78,12 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         metric_badge(ui, "MCUs", d.mcus.len(), ACCENT_AMBER);
         metric_badge(ui, "Digital In", d.direct_inputs.len(), ACCENT_CYAN);
+        metric_badge(ui, "Matrices", d.matrices.len(), ACCENT_CYAN);
         metric_badge(ui, "Analog/ADC", d.analog_inputs.len(), ACCENT_EMERALD);
+        metric_badge(ui, "Muxes", d.multiplexers.len(), ACCENT_EMERALD);
         metric_badge(ui, "Encoders", d.encoders.len(), ACCENT_CYAN);
         metric_badge(ui, "SR Chains", d.shift_chains.len(), ACCENT_EMERALD);
+        metric_badge(ui, "PWM Drivers", d.pwm_led_drivers.len(), ACCENT_VIOLET);
         metric_badge(ui, "LED Pixels", total_pixels, ACCENT_VIOLET);
         metric_badge(ui, "Buses", d.buses.len(), ACCENT_CYAN);
         metric_badge(
@@ -335,7 +344,94 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
             });
         }
 
-        // 7. Shift Register Daisy Chains
+        // 6.5. Switch Matrices
+        if !app.derived.matrices.is_empty() {
+            egui::CollapsingHeader::new(
+                RichText::new(format!("Switch Matrices ({})", app.derived.matrices.len()))
+                    .strong()
+                    .color(ACCENT_CYAN),
+            )
+            .default_open(true)
+            .show(ui, |ui| {
+                for m in &app.derived.matrices {
+                    let diode_badge = if m.has_all_diodes {
+                        "diode-isolated"
+                    } else {
+                        "missing diodes"
+                    };
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({}×{} on {}, {}) — Rows: [{}] Cols: [{}]",
+                            m.name,
+                            m.row_pins.len(),
+                            m.col_pins.len(),
+                            m.mcu_ref,
+                            diode_badge,
+                            m.row_pins.join(", "),
+                            m.col_pins.join(", ")
+                        ))
+                        .monospace()
+                        .size(10.5),
+                    );
+                    for cell in &m.cells {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("    [R{},C{}]", cell.row, cell.col))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(TEXT_MUTED),
+                            );
+                            if ui.link(&cell.reference).clicked() {
+                                select_comp = Some(cell.component_id.clone());
+                            }
+                            if let Some(ref dref) = cell.diode_ref {
+                                ui.label(
+                                    RichText::new(format!("via {dref}"))
+                                        .monospace()
+                                        .size(10.0)
+                                        .color(ACCENT_EMERALD),
+                                );
+                            }
+                        });
+                    }
+                }
+            });
+        }
+
+        // 6.75. Analog Multiplexers (CD74HC4067)
+        if !app.derived.multiplexers.is_empty() {
+            egui::CollapsingHeader::new(
+                RichText::new(format!(
+                    "Analog Multiplexers ({})",
+                    app.derived.multiplexers.len()
+                ))
+                .strong()
+                .color(ACCENT_EMERALD),
+            )
+            .default_open(true)
+            .show(ui, |ui| {
+                for mux in &app.derived.multiplexers {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} → {}.{} ({}) | Select: [{}] | EN={} | {} active ch",
+                            mux.reference,
+                            mux.mcu_ref,
+                            mux.sig_gpio,
+                            mux.adc_channel
+                                .map(|c| format!("ADC{c}"))
+                                .unwrap_or_else(|| "digital".to_owned()),
+                            mux.select_pins.join(", "),
+                            if mux.enable_tied_low { "GND" } else { "GPIO" },
+                            mux.connected_channels
+                        ))
+                        .monospace()
+                        .size(10.5),
+                    );
+                }
+            });
+        }
+
+        // 7. Shift Register Daisy Chains (74HC165 Input & 74HC595 Output)
         if !app.derived.shift_chains.is_empty() {
             egui::CollapsingHeader::new(
                 RichText::new(format!(
@@ -350,8 +446,9 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                 for ch in &app.derived.shift_chains {
                     ui.label(
                         RichText::new(format!(
-                            "{} ({}) — DATA={} CLK={} LATCH={} | Chips: {}",
+                            "{} [{:?}] ({}) — DATA={} CLK={} LATCH={} | Chips: {}",
                             ch.id,
+                            ch.direction,
                             ch.mcu_ref,
                             ch.data_pin,
                             ch.clock_pin,
@@ -364,7 +461,7 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                     for b in &ch.bits {
                         ui.label(
                             RichText::new(format!(
-                                "    bit {:02} ({}.{}) ← {}.{} ({})",
+                                "    bit {:02} ({}.{}) ↔ {}.{} ({})",
                                 b.bit_index,
                                 b.chip_ref,
                                 b.chip_pin,
@@ -376,6 +473,50 @@ pub fn show_hardware_panel(app: &mut SomaticApp, ui: &mut Ui) {
                             .size(10.0)
                             .color(TEXT_MUTED),
                         );
+                    }
+                }
+            });
+        }
+
+        // 7.5. PWM LED Drivers (TLC5947)
+        if !app.derived.pwm_led_drivers.is_empty() {
+            egui::CollapsingHeader::new(
+                RichText::new(format!(
+                    "PWM LED Drivers ({})",
+                    app.derived.pwm_led_drivers.len()
+                ))
+                .strong()
+                .color(ACCENT_VIOLET),
+            )
+            .default_open(true)
+            .show(ui, |ui| {
+                for drv in &app.derived.pwm_led_drivers {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({}) — SIN={} SCLK={} XLAT={} | Chips: {} | {} outputs",
+                            drv.model,
+                            drv.mcu_ref,
+                            drv.data_pin,
+                            drv.clock_pin,
+                            drv.latch_pin,
+                            drv.chip_refs.join(" → "),
+                            drv.outputs.len()
+                        ))
+                        .monospace()
+                        .size(10.5),
+                    );
+                    for out in &drv.outputs {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("    {}.OUT{}", out.chip_ref, out.channel))
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(TEXT_MUTED),
+                            );
+                            if ui.link(&out.reference).clicked() {
+                                select_comp = Some(out.component_id.clone());
+                            }
+                        });
                     }
                 }
             });

@@ -6,3 +6,5 @@
 result
 result-*
 .direnv/
+*.kicad_prl
+*-backups/

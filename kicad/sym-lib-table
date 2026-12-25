@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "Somatic")(type "KiCad")(uri "${KIPRJMOD}/Somatic.kicad_sym")(options "")(descr "Somatic DIY MIDI Controller Symbol Library (somati.cc)"))
+)

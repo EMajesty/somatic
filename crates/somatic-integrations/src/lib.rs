@@ -19,9 +19,12 @@ mod tests {
 
         let (ir, report) = ControllerIr::compile(&project, &reg, false).expect("compile IR");
         assert!(report.is_valid());
-        assert_eq!(ir.led_map.len(), 6);
+        assert_eq!(ir.led_map.len(), 4);
         assert_eq!(ir.derived_hardware.mcus.len(), 1);
         assert_eq!(ir.derived_hardware.encoders.len(), 2);
+        assert_eq!(ir.derived_hardware.matrices.len(), 1);
+        assert_eq!(ir.derived_hardware.multiplexers.len(), 1);
+        assert_eq!(ir.derived_hardware.pwm_led_drivers.len(), 1);
 
         let backend = NeutralIrExportBackend;
         let files = backend.generate(&ir).expect("generate IR artifacts");
@@ -30,8 +33,11 @@ mod tests {
         assert!(
             files[1]
                 .content
-                .contains("Addressable LED Chains: 1 (6 pixels)")
+                .contains("Addressable LED Chains: 1 (4 pixels)")
         );
+        assert!(files[1].content.contains("Switch Matrices: 1"));
+        assert!(files[1].content.contains("Analog Multiplexers: 1"));
+        assert!(files[1].content.contains("PWM LED Drivers: 1"));
     }
 
     #[test]

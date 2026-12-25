@@ -3,7 +3,7 @@ use crate::ids::DefinitionId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Well-known Somatic KiCad symbol property names for the future Somatic KiCad library.
+/// Well-known Somatic KiCad symbol property names for the Somatic KiCad library.
 pub mod kicad_props {
     pub const DEFINITION: &str = "Somatic_Definition";
     pub const ROLE: &str = "Somatic_Role";
@@ -159,8 +159,12 @@ impl CapabilityKind {
             Self::RotaryEncoder { .. } => "ENC",
             Self::PressureSensor { .. } => "FSR",
             Self::LedOutput {
+                addressable: true,
+                color_mode: LedColorMode::Rgbw,
+            } => "SK6812",
+            Self::LedOutput {
                 addressable: true, ..
-            } => "WS2812",
+            } => "RGB-PIX",
             Self::LedOutput {
                 color_mode: LedColorMode::Monochrome,
                 ..
@@ -190,6 +194,106 @@ pub struct CapabilitySlot {
     pub kind: CapabilityKind,
     #[serde(default)]
     pub local_offset_mm: Vec2Mm,
+}
+
+/// Declarative pin role used as the single source of truth for circuit derivation & validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinRole {
+    SwitchA,
+    SwitchB,
+    AnalogTop,
+    AnalogWiper,
+    AnalogBottom,
+    EncoderA,
+    EncoderB,
+    EncoderCommon,
+    EncoderSw1,
+    EncoderSw2,
+    LedAnode,
+    LedCathode,
+    LedDataIn,
+    LedDataOut,
+    I2cSda,
+    I2cScl,
+    SpiMosi,
+    SpiSck,
+    SpiLatch,
+    SpiCascadeOut,
+    ShiftSerialIn,
+    ShiftSerialOut,
+    ShiftClock,
+    ShiftLatch,
+    ShiftBit(u8),
+    MuxCommon,
+    MuxSelect(u8),
+    MuxEnable,
+    MuxChannel(u8),
+    DriverChannel(u8),
+    PowerVdd,
+    PowerVss,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinRoleSpec {
+    pub role: PinRole,
+    pub pin_names: Vec<String>,
+    pub pin_numbers: Vec<String>,
+    pub required: bool,
+}
+
+impl PinRoleSpec {
+    pub fn matches(&self, pin_number: &str, pin_name: &str) -> bool {
+        let pnum = pin_number.trim();
+        let pname = pin_name.trim();
+        self.pin_names
+            .iter()
+            .any(|n| !pname.is_empty() && n.eq_ignore_ascii_case(pname))
+            || self
+                .pin_numbers
+                .iter()
+                .any(|n| !pnum.is_empty() && n.eq_ignore_ascii_case(pnum))
+    }
+}
+
+/// Declarative hardware circuit pattern handled by `derivation.rs` (no hardcoded part IDs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriverPattern {
+    #[default]
+    None,
+    McuHost,
+    DigitalSwitch,
+    AnalogControl,
+    QuadratureEncoder,
+    ShiftRegisterIn,
+    ShiftRegisterOut,
+    AnalogMux,
+    AddressableLedChain,
+    SpiPwmLedDriver,
+    I2cPeripheral,
+    DirectLed,
+    Passive,
+}
+
+/// Declarative electrical validation requirements owned by the component registry.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CircuitRequirements {
+    pub driver_pattern: DriverPattern,
+    pub requires_adc: bool,
+    pub requires_series_resistor: bool,
+    pub requires_divider_resistor: bool,
+    pub requires_i2c_pullups: bool,
+    pub requires_power_rails: bool,
+    /// Acceptable supply rail voltage range `(min_v, max_v)` when powered.
+    #[serde(default)]
+    pub supply_voltage_range_v: Option<(f32, f32)>,
+    /// Maximum logic/signal voltage tolerated on GPIO/ADC pins (e.g. `3.3V` for RP2040).
+    #[serde(default)]
+    pub max_signal_voltage_v: Option<f32>,
+    /// Protocol label (e.g. `"SK6812"`, `"WS2812B"`, `"TLC5947"`, `"I2C"`).
+    #[serde(default)]
+    pub protocol_label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -296,16 +400,11 @@ pub struct Footprint {
     pub led_emitters: Vec<LedEmitterSpec>,
 }
 
-/// Declarative KiCad symbol recognition criteria for a `ComponentDefinition`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KicadMatchRules {
-    /// Explicit `Somatic_Role` aliases (e.g. `"button"`, `"encoder"`, `"ws2812b"`).
     pub somatic_roles: Vec<String>,
-    /// Case-insensitive substrings matched against KiCad `lib_id` (e.g. `"Switch:SW_Push"`, `"somatic:encoder"`).
     pub lib_id_patterns: Vec<String>,
-    /// Case-insensitive substrings matched against KiCad `Value` or `Footprint`.
     pub value_or_footprint_patterns: Vec<String>,
-    /// Optional reference designator prefixes (only used as low-priority fallback).
     pub ref_prefixes: Vec<String>,
 }
 
@@ -338,17 +437,17 @@ impl McuPinSpec {
     }
 
     pub fn matches_pin(&self, pin_num: &str, pin_name: &str) -> bool {
-        let p_num = pin_num.trim().to_ascii_uppercase();
-        let p_name = pin_name.trim().to_ascii_uppercase();
-        if !p_num.is_empty() && self.physical_pin.eq_ignore_ascii_case(&p_num) {
+        let p_num = pin_num.trim();
+        let p_name = pin_name.trim();
+        if !p_num.is_empty() && self.physical_pin.eq_ignore_ascii_case(p_num) {
             return true;
         }
-        if !p_name.is_empty() && self.gpio_name.eq_ignore_ascii_case(&p_name) {
+        if !p_name.is_empty() && self.gpio_name.eq_ignore_ascii_case(p_name) {
             return true;
         }
         self.aliases
             .iter()
-            .any(|a| a.eq_ignore_ascii_case(&p_name) || a.eq_ignore_ascii_case(&p_num))
+            .any(|a| a.eq_ignore_ascii_case(p_name) || a.eq_ignore_ascii_case(p_num))
     }
 }
 
@@ -365,6 +464,10 @@ pub struct ComponentDefinition {
     pub params: Vec<ParamSchema>,
     #[serde(default)]
     pub kicad_match: KicadMatchRules,
+    #[serde(default)]
+    pub pin_roles: Vec<PinRoleSpec>,
+    #[serde(default)]
+    pub circuit_requirements: CircuitRequirements,
     #[serde(default)]
     pub mcu_pins: Vec<McuPinSpec>,
 }
@@ -388,6 +491,13 @@ impl ComponentDefinition {
         self.class == ComponentClass::SupportPassive
     }
 
+    pub fn passive_kind(&self) -> Option<PassiveKind> {
+        self.capabilities.iter().find_map(|c| match c.kind {
+            CapabilityKind::SupportPassive { passive_kind } => Some(passive_kind),
+            _ => None,
+        })
+    }
+
     pub fn default_param(&self, key: &str) -> Option<&ParamValue> {
         self.params
             .iter()
@@ -399,6 +509,21 @@ impl ComponentDefinition {
         self.mcu_pins
             .iter()
             .find(|p| p.matches_pin(pin_num, pin_name))
+    }
+
+    pub fn pin_spec(&self, role: PinRole) -> Option<&PinRoleSpec> {
+        self.pin_roles.iter().find(|r| r.role == role)
+    }
+
+    pub fn required_pin_roles(&self) -> impl Iterator<Item = &PinRoleSpec> {
+        self.pin_roles.iter().filter(|r| r.required)
+    }
+
+    pub fn primary_midi_slot_id(&self) -> Option<&str> {
+        self.capabilities
+            .iter()
+            .find(|c| c.kind.supports_midi_action())
+            .map(|c| c.id.as_str())
     }
 }
 
@@ -417,7 +542,8 @@ pub struct SymbolClassification {
     pub match_source: MatchSource,
 }
 
-/// Extensible, KiCad-aware registry of component definitions.
+/// Data-driven single source of truth for symbol recognition, pin roles,
+/// capabilities, driver requirements, and electrical validation rules.
 #[derive(Clone, Debug, Default)]
 pub struct ComponentRegistry {
     definitions: BTreeMap<DefinitionId, ComponentDefinition>,
@@ -458,8 +584,8 @@ impl ComponentRegistry {
             .collect()
     }
 
-    /// Classify an imported KiCad symbol using Somatic metadata first, then standard KiCad symbols.
-    /// Returns `somatic.unclassified` explicitly rather than guessing on unknown active parts.
+    /// Classify an imported KiCad symbol using `Somatic_*` metadata first, then standard KiCad rules.
+    /// Unknown active symbols return `somatic.unclassified` explicitly rather than guessing.
     pub fn classify_kicad_symbol(
         &self,
         lib_id: &str,
@@ -468,7 +594,6 @@ impl ComponentRegistry {
         reference: &str,
         properties: &BTreeMap<String, String>,
     ) -> SymbolClassification {
-        // 1. Explicit Somatic_Definition property
         if let Some(explicit_def) = properties
             .get(kicad_props::DEFINITION)
             .map(|s| s.trim())
@@ -483,7 +608,6 @@ impl ComponentRegistry {
             }
         }
 
-        // 2. Explicit Somatic_Role property
         if let Some(role) = properties
             .get(kicad_props::ROLE)
             .map(|s| s.trim().to_ascii_lowercase())
@@ -505,9 +629,8 @@ impl ComponentRegistry {
         }
 
         let lib_lc = lib_id.to_ascii_lowercase();
-        let val_fp_lc = format!("{} {}", value, footprint).to_ascii_lowercase();
+        let val_fp_lc = format!("{value} {footprint}").to_ascii_lowercase();
 
-        // 3. Specific lib_id match (longer/more specific pattern wins)
         let mut best_lib: Option<(&ComponentDefinition, usize)> = None;
         for def in self.definitions.values() {
             for pat in &def.kicad_match.lib_id_patterns {
@@ -518,7 +641,6 @@ impl ComponentRegistry {
             }
         }
         if let Some((def, _)) = best_lib {
-            // Refine generic Device:R_Potentiometer -> linear fader if value/footprint indicates slide/fader
             if def.id.as_str() == "somatic.input.potentiometer"
                 && (val_fp_lc.contains("slide") || val_fp_lc.contains("fader"))
             {
@@ -527,7 +649,6 @@ impl ComponentRegistry {
                     match_source: MatchSource::ValueOrFootprint,
                 };
             }
-            // Refine generic Device:R -> FSR if value/footprint says FSR
             if def.id.as_str() == "somatic.passive.resistor" && val_fp_lc.contains("fsr") {
                 return SymbolClassification {
                     definition_id: DefinitionId::new("somatic.input.fsr_pad"),
@@ -540,7 +661,6 @@ impl ComponentRegistry {
             };
         }
 
-        // 4. Value or Footprint match
         let mut best_vf: Option<(&ComponentDefinition, usize)> = None;
         for def in self.definitions.values() {
             for pat in &def.kicad_match.value_or_footprint_patterns {
@@ -558,7 +678,6 @@ impl ComponentRegistry {
             };
         }
 
-        // 5. Passive reference prefix fallback (R, C, D, J, H, #PWR)
         let ref_upper = reference.trim().to_ascii_uppercase();
         if ref_upper.starts_with("#PWR") || ref_upper.starts_with("#FLG") {
             return SymbolClassification {
@@ -590,6 +709,15 @@ impl ComponentRegistry {
             definition_id: DefinitionId::new("somatic.unclassified"),
             match_source: MatchSource::Unclassified,
         }
+    }
+}
+
+fn pin_role(role: PinRole, names: &[&str], numbers: &[&str], required: bool) -> PinRoleSpec {
+    PinRoleSpec {
+        role,
+        pin_names: names.iter().map(|s| (*s).to_owned()).collect(),
+        pin_numbers: numbers.iter().map(|s| (*s).to_owned()).collect(),
+        required,
     }
 }
 
@@ -677,7 +805,6 @@ fn param_enum(
     }
 }
 
-/// Complete Raspberry Pi Pico / RP2040 physical pin-to-GPIO capability table.
 pub fn rp2040_pico_pins() -> Vec<McuPinSpec> {
     let mut pins = Vec::new();
     let gpio_map: &[(u8, u8, Option<u8>)] = &[
@@ -757,15 +884,141 @@ pub fn rp2040_pico_pins() -> Vec<McuPinSpec> {
 }
 
 pub fn builtin_definitions() -> Vec<ComponentDefinition> {
+    let mut sr165_pins = vec![
+        pin_role(
+            PinRole::ShiftLatch,
+            &["SH/LD", "SH_LD", "~{PL}", "PL"],
+            &["1"],
+            true,
+        ),
+        pin_role(PinRole::ShiftClock, &["CLK", "CP"], &["2"], true),
+        pin_role(PinRole::ShiftSerialIn, &["SER", "DS"], &["10"], false),
+        pin_role(PinRole::ShiftSerialOut, &["QH", "Q7"], &["9"], true),
+        pin_role(PinRole::PowerVdd, &["VCC", "VDD"], &["16"], true),
+        pin_role(PinRole::PowerVss, &["GND", "VSS"], &["8"], true),
+    ];
+    for (bit, pname, pnum) in [
+        (0, "A", "11"),
+        (1, "B", "12"),
+        (2, "C", "13"),
+        (3, "D", "14"),
+        (4, "E", "3"),
+        (5, "F", "4"),
+        (6, "G", "5"),
+        (7, "H", "6"),
+    ] {
+        sr165_pins.push(pin_role(
+            PinRole::ShiftBit(bit),
+            &[pname, &format!("D{bit}")],
+            &[pnum],
+            false,
+        ));
+    }
+
+    let mut sr595_pins = vec![
+        pin_role(PinRole::ShiftSerialIn, &["SER", "DS"], &["14"], true),
+        pin_role(
+            PinRole::ShiftClock,
+            &["SRCLK", "SHCP", "CLK"],
+            &["11"],
+            true,
+        ),
+        pin_role(
+            PinRole::ShiftLatch,
+            &["RCLK", "STCP", "LATCH"],
+            &["12"],
+            true,
+        ),
+        pin_role(
+            PinRole::ShiftSerialOut,
+            &["QH'", "Q7S", "Q7'"],
+            &["9"],
+            false,
+        ),
+        pin_role(PinRole::PowerVdd, &["VCC", "VDD"], &["16"], true),
+        pin_role(PinRole::PowerVss, &["GND", "VSS"], &["8"], true),
+    ];
+    for (bit, pname, pnum) in [
+        (0, "QA", "15"),
+        (1, "QB", "1"),
+        (2, "QC", "2"),
+        (3, "QD", "3"),
+        (4, "QE", "4"),
+        (5, "QF", "5"),
+        (6, "QG", "6"),
+        (7, "QH", "7"),
+    ] {
+        sr595_pins.push(pin_role(
+            PinRole::ShiftBit(bit),
+            &[pname, &format!("Q{bit}")],
+            &[pnum],
+            false,
+        ));
+    }
+
+    let mut mux4067_pins = vec![
+        pin_role(PinRole::MuxCommon, &["SIG", "COM", "Z"], &["1"], true),
+        pin_role(PinRole::MuxSelect(0), &["S0"], &["10"], true),
+        pin_role(PinRole::MuxSelect(1), &["S1"], &["11"], true),
+        pin_role(PinRole::MuxSelect(2), &["S2"], &["14"], true),
+        pin_role(PinRole::MuxSelect(3), &["S3"], &["13"], true),
+        pin_role(PinRole::MuxEnable, &["EN", "~{E}", "E"], &["15"], false),
+        pin_role(PinRole::PowerVdd, &["VCC", "VDD"], &["24"], true),
+        pin_role(PinRole::PowerVss, &["GND", "VSS"], &["12"], true),
+    ];
+    let mux_ch_pins = [
+        (0, "9"),
+        (1, "8"),
+        (2, "7"),
+        (3, "6"),
+        (4, "5"),
+        (5, "4"),
+        (6, "3"),
+        (7, "2"),
+        (8, "23"),
+        (9, "22"),
+        (10, "21"),
+        (11, "20"),
+        (12, "19"),
+        (13, "18"),
+        (14, "17"),
+        (15, "16"),
+    ];
+    for (ch, pnum) in mux_ch_pins {
+        mux4067_pins.push(pin_role(
+            PinRole::MuxChannel(ch),
+            &[&format!("C{ch}"), &format!("I{ch}"), &format!("Y{ch}")],
+            &[pnum],
+            false,
+        ));
+    }
+
+    let mut tlc5947_pins = vec![
+        pin_role(PinRole::SpiMosi, &["SIN", "DIN", "MOSI"], &["4"], true),
+        pin_role(PinRole::SpiSck, &["SCLK", "CLK", "SCK"], &["3"], true),
+        pin_role(PinRole::SpiLatch, &["XLAT", "LAT", "CS"], &["30"], true),
+        pin_role(PinRole::SpiCascadeOut, &["SOUT", "DOUT"], &["29"], false),
+        pin_role(PinRole::PowerVdd, &["VCC", "V+"], &["32"], true),
+        pin_role(PinRole::PowerVss, &["GND"], &["1"], true),
+    ];
+    for ch in 0..24u8 {
+        tlc5947_pins.push(pin_role(
+            PinRole::DriverChannel(ch),
+            &[&format!("OUT{ch}")],
+            &[&(ch + 5).to_string()],
+            false,
+        ));
+    }
+
     vec![
-        // 1. Tactile / Push Button
+        // 1. Pushbutton / Matrix Switch
         ComponentDefinition {
             id: DefinitionId::new("somatic.input.button"),
             name: "Pushbutton Switch".to_owned(),
             short_name: "BTN".to_owned(),
             class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description: "Momentary digital tactile, keyswitch, or arcade pushbutton.".to_owned(),
+            description: "Momentary digital tactile, keyswitch, or matrix pushbutton.".to_owned(),
             footprint: Footprint {
                 width_mm: 13.0,
                 height_mm: 13.0,
@@ -829,9 +1082,17 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 ],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::SwitchA, &["1", "A"], &["1"], true),
+                pin_role(PinRole::SwitchB, &["2", "B"], &["2"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::DigitalSwitch,
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 2. Quadrature Rotary Encoder (+ Optional Push Switch)
+        // 2. Quadrature Rotary Encoder (+ Switch)
         ComponentDefinition {
             id: DefinitionId::new("somatic.input.encoder"),
             name: "Rotary Encoder (EC11)".to_owned(),
@@ -907,6 +1168,27 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 value_or_footprint_patterns: vec!["ec11".to_owned(), "rotaryencoder".to_owned()],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::EncoderA, &["A", "CLK"], &["A", "1"], true),
+                pin_role(
+                    PinRole::EncoderCommon,
+                    &["C", "COM", "GND"],
+                    &["C", "2"],
+                    true,
+                ),
+                pin_role(PinRole::EncoderB, &["B", "DT"], &["B", "3"], true),
+                pin_role(
+                    PinRole::EncoderSw1,
+                    &["S1", "SW", "SW1"],
+                    &["S1", "4"],
+                    false,
+                ),
+                pin_role(PinRole::EncoderSw2, &["S2", "SW2"], &["S2", "5"], false),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::QuadratureEncoder,
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
         // 3. Rotary Potentiometer
@@ -968,11 +1250,22 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             kicad_match: KicadMatchRules {
                 somatic_roles: vec!["potentiometer".to_owned(), "pot".to_owned()],
                 lib_id_patterns: vec![
+                    "somatic:potentiometer".to_owned(),
                     "somatic:pot".to_owned(),
                     "device:r_potentiometer".to_owned(),
                 ],
                 value_or_footprint_patterns: vec!["potentiometer".to_owned(), "rv09".to_owned()],
                 ref_prefixes: vec![],
+            },
+            pin_roles: vec![
+                pin_role(PinRole::AnalogTop, &["1", "VCC"], &["1"], true),
+                pin_role(PinRole::AnalogWiper, &["2", "WIPER", "SIG"], &["2"], true),
+                pin_role(PinRole::AnalogBottom, &["3", "GND"], &["3"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::AnalogControl,
+                requires_adc: true,
+                ..Default::default()
             },
             mcu_pins: vec![],
         },
@@ -1046,6 +1339,16 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 ],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::AnalogTop, &["1", "VCC"], &["1"], true),
+                pin_role(PinRole::AnalogWiper, &["2", "WIPER", "SIG"], &["2"], true),
+                pin_role(PinRole::AnalogBottom, &["3", "GND"], &["3"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::AnalogControl,
+                requires_adc: true,
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
         // 5. FSR Velocity / Pressure Pad
@@ -1055,7 +1358,8 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             short_name: "FSR".to_owned(),
             class: ComponentClass::ControlInput,
             mounting: MountingPlane::FrontPanel,
-            description: "Force-sensitive resistor velocity & aftertouch pad.".to_owned(),
+            description: "Force-sensitive resistor voltage-divider velocity & aftertouch pad."
+                .to_owned(),
             footprint: Footprint {
                 width_mm: 26.0,
                 height_mm: 26.0,
@@ -1118,16 +1422,27 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 ],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::AnalogTop, &["1", "VCC"], &["1"], true),
+                pin_role(PinRole::AnalogWiper, &["SENSE", "SIG", "2"], &["2"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::AnalogControl,
+                requires_adc: true,
+                requires_divider_resistor: true,
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 6. Single-Color LED
+        // 6. Discrete Indicator LED
         ComponentDefinition {
             id: DefinitionId::new("somatic.output.led"),
             name: "Indicator LED".to_owned(),
             short_name: "LED".to_owned(),
             class: ComponentClass::ControlOutput,
             mounting: MountingPlane::FrontPanel,
-            description: "Single-color discrete indicator LED.".to_owned(),
+            description: "Single-color discrete indicator LED driven by GPIO, 74HC595, or TLC5947."
+                .to_owned(),
             footprint: Footprint {
                 width_mm: 6.0,
                 height_mm: 6.0,
@@ -1168,20 +1483,102 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             )],
             kicad_match: KicadMatchRules {
                 somatic_roles: vec!["led".to_owned()],
-                lib_id_patterns: vec!["somatic:led".to_owned(), "device:led".to_owned()],
+                lib_id_patterns: vec!["somatic:led_indicator".to_owned(), "device:led".to_owned()],
                 value_or_footprint_patterns: vec![],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::LedAnode, &["A", "ANODE"], &["2"], true),
+                pin_role(PinRole::LedCathode, &["K", "CATHODE"], &["1"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::DirectLed,
+                requires_series_resistor: true,
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 7. Addressable RGB LED (WS2812B / SK6812)
+        // 7. SK6812 Addressable RGB/RGBW LED
         ComponentDefinition {
-            id: DefinitionId::new("somatic.output.ws2812b"),
-            name: "WS2812B / SK6812 RGB LED".to_owned(),
-            short_name: "RGB".to_owned(),
+            id: DefinitionId::new("somatic.output.sk6812"),
+            name: "SK6812 Addressable LED".to_owned(),
+            short_name: "SK6812".to_owned(),
             class: ComponentClass::ControlOutput,
             mounting: MountingPlane::FrontPanel,
-            description: "Addressable 1-wire RGB pixel for daisy-chained spatial effects."
+            description: "SK6812 / SK6812MINI addressable 1-wire RGB/RGBW pixel.".to_owned(),
+            footprint: Footprint {
+                width_mm: 5.5,
+                height_mm: 5.5,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 0.7,
+                },
+                primitives: vec![FootprintPrimitive::Rect {
+                    center_mm: Vec2Mm::ZERO,
+                    width_mm: 4.5,
+                    height_mm: 4.5,
+                    corner_radius_mm: 0.5,
+                    fill: Some([36, 40, 48]),
+                    stroke: Some([130, 145, 165]),
+                }],
+                led_emitters: vec![LedEmitterSpec {
+                    slot_id: "rgb_led".to_owned(),
+                    local_offset_mm: Vec2Mm::ZERO,
+                    radius_mm: 3.2,
+                    color_mode: LedColorMode::Rgb,
+                    fixed_color: None,
+                }],
+            },
+            capabilities: vec![CapabilitySlot {
+                id: "rgb_led".to_owned(),
+                label: "SK6812 RGB".to_owned(),
+                kind: CapabilityKind::LedOutput {
+                    color_mode: LedColorMode::Rgb,
+                    addressable: true,
+                },
+                local_offset_mm: Vec2Mm::ZERO,
+            }],
+            params: vec![param_enum(
+                "color_order",
+                "Color Byte Order",
+                "Pixel protocol wire byte order",
+                &["GRB", "GRBW", "RGB"],
+                "GRB",
+                Some("rgb_led"),
+            )],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["sk6812".to_owned(), "sk6812mini".to_owned()],
+                lib_id_patterns: vec!["somatic:led_sk6812".to_owned(), "led:sk6812".to_owned()],
+                value_or_footprint_patterns: vec!["sk6812".to_owned()],
+                ref_prefixes: vec![],
+            },
+            pin_roles: vec![
+                pin_role(PinRole::LedDataIn, &["DIN", "DI", "DATA_IN"], &["4"], true),
+                pin_role(
+                    PinRole::LedDataOut,
+                    &["DOUT", "DO", "DATA_OUT"],
+                    &["2"],
+                    false,
+                ),
+                pin_role(PinRole::PowerVdd, &["VDD", "VCC"], &["1"], true),
+                pin_role(PinRole::PowerVss, &["VSS", "GND"], &["3"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::AddressableLedChain,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((3.3, 5.5)),
+                protocol_label: Some("SK6812".to_owned()),
+                ..Default::default()
+            },
+            mcu_pins: vec![],
+        },
+        // 8. WS2812B Addressable RGB LED
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.output.ws2812b"),
+            name: "WS2812B Addressable RGB LED".to_owned(),
+            short_name: "WS2812".to_owned(),
+            class: ComponentClass::ControlOutput,
+            mounting: MountingPlane::FrontPanel,
+            description: "WS2812B 5050 addressable RGB pixel for daisy-chained spatial effects."
                 .to_owned(),
             footprint: Footprint {
                 width_mm: 6.0,
@@ -1207,7 +1604,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             },
             capabilities: vec![CapabilitySlot {
                 id: "rgb_led".to_owned(),
-                label: "Addressable RGB".to_owned(),
+                label: "WS2812B RGB".to_owned(),
                 kind: CapabilityKind::LedOutput {
                     color_mode: LedColorMode::Rgb,
                     addressable: true,
@@ -1218,32 +1615,41 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 "color_order",
                 "Color Byte Order",
                 "Pixel protocol wire byte order",
-                &["GRB", "RGB", "GRBW"],
+                &["GRB", "RGB"],
                 "GRB",
                 Some("rgb_led"),
             )],
             kicad_match: KicadMatchRules {
-                somatic_roles: vec![
-                    "rgb_led".to_owned(),
-                    "ws2812b".to_owned(),
-                    "sk6812".to_owned(),
-                ],
+                somatic_roles: vec!["rgb_led".to_owned(), "ws2812b".to_owned()],
                 lib_id_patterns: vec![
                     "somatic:ws2812".to_owned(),
                     "led:ws2812".to_owned(),
-                    "led:sk6812".to_owned(),
                     "led:neopixel".to_owned(),
                 ],
-                value_or_footprint_patterns: vec![
-                    "ws2812".to_owned(),
-                    "sk6812".to_owned(),
-                    "neopixel".to_owned(),
-                ],
+                value_or_footprint_patterns: vec!["ws2812".to_owned(), "neopixel".to_owned()],
                 ref_prefixes: vec![],
+            },
+            pin_roles: vec![
+                pin_role(PinRole::LedDataIn, &["DIN", "DI", "DATA_IN"], &["4"], true),
+                pin_role(
+                    PinRole::LedDataOut,
+                    &["DOUT", "DO", "DATA_OUT"],
+                    &["2"],
+                    false,
+                ),
+                pin_role(PinRole::PowerVdd, &["VDD", "VCC"], &["1"], true),
+                pin_role(PinRole::PowerVss, &["VSS", "GND"], &["3"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::AddressableLedChain,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((3.5, 5.5)),
+                protocol_label: Some("WS2812B".to_owned()),
+                ..Default::default()
             },
             mcu_pins: vec![],
         },
-        // 8. OLED Display SSD1306
+        // 9. OLED Display SSD1306
         ComponentDefinition {
             id: DefinitionId::new("somatic.output.oled_ssd1306"),
             name: "SSD1306 OLED Display (128×64)".to_owned(),
@@ -1304,18 +1710,31 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 value_or_footprint_patterns: vec!["ssd1306".to_owned(), "oled_128x64".to_owned()],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::PowerVdd, &["VCC", "VDD"], &["1"], true),
+                pin_role(PinRole::PowerVss, &["GND", "VSS"], &["2"], true),
+                pin_role(PinRole::I2cScl, &["SCL", "CLK", "SCK"], &["3"], true),
+                pin_role(PinRole::I2cSda, &["SDA", "DATA"], &["4"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::I2cPeripheral,
+                requires_i2c_pullups: true,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((3.0, 5.5)),
+                protocol_label: Some("I2C".to_owned()),
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 9. MCU: RP2040 / Raspberry Pi Pico
+        // 10. MCU: RP2040 / Raspberry Pi Pico
         ComponentDefinition {
             id: DefinitionId::new("somatic.mcu.rp2040_pico"),
             name: "RP2040 / Raspberry Pi Pico".to_owned(),
             short_name: "RP2040".to_owned(),
             class: ComponentClass::Mcu,
             mounting: MountingPlane::InternalPcb,
-            description:
-                "RP2040 microcontroller board with 26 GPIO, 3x 12-bit ADC, PIO & USB MIDI."
-                    .to_owned(),
+            description: "RP2040 microcontroller board (3.3V I/O, 26 GPIO, 3x 12-bit ADC, PIO)."
+                .to_owned(),
             footprint: Footprint {
                 width_mm: 21.0,
                 height_mm: 51.0,
@@ -1334,7 +1753,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 id: "mcu".to_owned(),
                 label: "RP2040 MCU".to_owned(),
                 kind: CapabilityKind::McuHost {
-                    architecture: "RP2040 (ARM Cortex-M0+)".to_owned(),
+                    architecture: "RP2040 (ARM Cortex-M0+, 3.3V)".to_owned(),
                 },
                 local_offset_mm: Vec2Mm::ZERO,
             }],
@@ -1351,6 +1770,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             kicad_match: KicadMatchRules {
                 somatic_roles: vec!["mcu".to_owned(), "rp2040".to_owned(), "pico".to_owned()],
                 lib_id_patterns: vec![
+                    "somatic:raspberrypi_pico".to_owned(),
                     "somatic:rp2040".to_owned(),
                     "mcu_module:raspberrypi_pico".to_owned(),
                     "mcu_raspberrypi".to_owned(),
@@ -1363,9 +1783,15 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 ],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::McuHost,
+                max_signal_voltage_v: Some(3.6),
+                ..Default::default()
+            },
             mcu_pins: rp2040_pico_pins(),
         },
-        // 10. Expander: 74HC165 Input Shift Register
+        // 11. 74HC165 8-Bit Input Shift Register
         ComponentDefinition {
             id: DefinitionId::new("somatic.expander.74hc165"),
             name: "74HC165 8-Bit Input Shift Register".to_owned(),
@@ -1399,13 +1825,25 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             params: vec![],
             kicad_match: KicadMatchRules {
                 somatic_roles: vec!["shift_register_in".to_owned(), "74hc165".to_owned()],
-                lib_id_patterns: vec!["74xx:74hc165".to_owned(), "74hc165".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:shiftreg_74hc165".to_owned(),
+                    "74xx:74hc165".to_owned(),
+                    "74hc165".to_owned(),
+                ],
                 value_or_footprint_patterns: vec!["74hc165".to_owned(), "74ls165".to_owned()],
                 ref_prefixes: vec![],
             },
+            pin_roles: sr165_pins,
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::ShiftRegisterIn,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((2.0, 5.5)),
+                protocol_label: Some("74HC165".to_owned()),
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 11. Expander: 74HC595 Output Shift Register
+        // 12. 74HC595 8-Bit Output Shift Register
         ComponentDefinition {
             id: DefinitionId::new("somatic.expander.74hc595"),
             name: "74HC595 8-Bit Output Shift Register".to_owned(),
@@ -1439,13 +1877,25 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             params: vec![],
             kicad_match: KicadMatchRules {
                 somatic_roles: vec!["shift_register_out".to_owned(), "74hc595".to_owned()],
-                lib_id_patterns: vec!["74xx:74hc595".to_owned(), "74hc595".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:shiftreg_74hc595".to_owned(),
+                    "74xx:74hc595".to_owned(),
+                    "74hc595".to_owned(),
+                ],
                 value_or_footprint_patterns: vec!["74hc595".to_owned()],
                 ref_prefixes: vec![],
             },
+            pin_roles: sr595_pins,
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::ShiftRegisterOut,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((2.0, 5.5)),
+                protocol_label: Some("74HC595".to_owned()),
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 12. Expander: CD74HC4067 16-Ch Analog Multiplexer
+        // 13. CD74HC4067 16-Ch Analog Multiplexer
         ComponentDefinition {
             id: DefinitionId::new("somatic.expander.cd74hc4067"),
             name: "CD74HC4067 16-Ch Analog Mux".to_owned(),
@@ -1489,6 +1939,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             kicad_match: KicadMatchRules {
                 somatic_roles: vec!["mux".to_owned(), "cd74hc4067".to_owned()],
                 lib_id_patterns: vec![
+                    "somatic:mux_cd74hc4067".to_owned(),
                     "analog_switch:cd74hc4067".to_owned(),
                     "cd74hc4067".to_owned(),
                     "74hc4067".to_owned(),
@@ -1496,9 +1947,69 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 value_or_footprint_patterns: vec!["74hc4067".to_owned(), "cd74hc4067".to_owned()],
                 ref_prefixes: vec![],
             },
+            pin_roles: mux4067_pins,
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::AnalogMux,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((2.0, 5.5)),
+                protocol_label: Some("CD74HC4067".to_owned()),
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // 13. LED Driver: IS31FL3731
+        // 14. TLC5947 24-Ch SPI PWM LED Driver
+        ComponentDefinition {
+            id: DefinitionId::new("somatic.driver.tlc5947"),
+            name: "TLC5947 24-Ch SPI PWM LED Driver".to_owned(),
+            short_name: "TLC5947".to_owned(),
+            class: ComponentClass::LedDriver,
+            mounting: MountingPlane::InternalPcb,
+            description: "24-channel 12-bit constant-current SPI PWM LED driver.".to_owned(),
+            footprint: Footprint {
+                width_mm: 18.0,
+                height_mm: 32.0,
+                outline: OutlineShape::Rect {
+                    corner_radius_mm: 1.0,
+                },
+                primitives: vec![FootprintPrimitive::IcPackage {
+                    center_mm: Vec2Mm::ZERO,
+                    width_mm: 16.0,
+                    height_mm: 30.0,
+                    pin_count: 32,
+                }],
+                led_emitters: vec![],
+            },
+            capabilities: vec![CapabilitySlot {
+                id: "driver".to_owned(),
+                label: "24-Ch PWM Driver".to_owned(),
+                kind: CapabilityKind::LedDriver {
+                    channels: 24,
+                    protocol: DriverProtocol::Spi,
+                },
+                local_offset_mm: Vec2Mm::ZERO,
+            }],
+            params: vec![],
+            kicad_match: KicadMatchRules {
+                somatic_roles: vec!["tlc5947".to_owned(), "pwm_led_driver".to_owned()],
+                lib_id_patterns: vec![
+                    "somatic:driver_tlc5947".to_owned(),
+                    "driver_led:tlc5947".to_owned(),
+                    "tlc5947".to_owned(),
+                ],
+                value_or_footprint_patterns: vec!["tlc5947".to_owned()],
+                ref_prefixes: vec![],
+            },
+            pin_roles: tlc5947_pins,
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::SpiPwmLedDriver,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((3.0, 5.5)),
+                protocol_label: Some("TLC5947".to_owned()),
+                ..Default::default()
+            },
+            mcu_pins: vec![],
+        },
+        // 15. IS31FL3731 I2C LED Matrix Driver
         ComponentDefinition {
             id: DefinitionId::new("somatic.driver.is31fl3731"),
             name: "IS31FL3731 I2C LED Matrix Driver".to_owned(),
@@ -1536,9 +2047,23 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 value_or_footprint_patterns: vec!["is31fl3731".to_owned()],
                 ref_prefixes: vec![],
             },
+            pin_roles: vec![
+                pin_role(PinRole::I2cSda, &["SDA"], &["13"], true),
+                pin_role(PinRole::I2cScl, &["SCL"], &["12"], true),
+                pin_role(PinRole::PowerVdd, &["VCC"], &["17"], true),
+                pin_role(PinRole::PowerVss, &["GND"], &["16"], true),
+            ],
+            circuit_requirements: CircuitRequirements {
+                driver_pattern: DriverPattern::I2cPeripheral,
+                requires_i2c_pullups: true,
+                requires_power_rails: true,
+                supply_voltage_range_v: Some((2.7, 5.5)),
+                protocol_label: Some("I2C".to_owned()),
+                ..Default::default()
+            },
             mcu_pins: vec![],
         },
-        // === PASSIVE / SUPPORT DEFINITIONS (used in circuit analysis, hidden from front panel) ===
+        // Support Passives
         passive_def(
             "somatic.passive.resistor",
             "Resistor",
@@ -1587,7 +2112,7 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             &["mechanical:mountinghole"],
             &["H"],
         ),
-        // === VIRTUAL-ONLY CONTROLS (Zero electrical circuitry!) ===
+        // Virtual-Only Controls
         ComponentDefinition {
             id: DefinitionId::new("somatic.virtual.button"),
             name: "Virtual Trigger Button".to_owned(),
@@ -1620,6 +2145,8 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             }],
             params: vec![],
             kicad_match: KicadMatchRules::default(),
+            pin_roles: vec![],
+            circuit_requirements: CircuitRequirements::default(),
             mcu_pins: vec![],
         },
         ComponentDefinition {
@@ -1654,9 +2181,11 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
             }],
             params: vec![],
             kicad_match: KicadMatchRules::default(),
+            pin_roles: vec![],
+            circuit_requirements: CircuitRequirements::default(),
             mcu_pins: vec![],
         },
-        // === EXPLICIT UNCLASSIFIED FALLBACK ===
+        // Explicit Unclassified Fallback
         ComponentDefinition {
             id: DefinitionId::new("somatic.unclassified"),
             name: "Unclassified KiCad Symbol".to_owned(),
@@ -1687,6 +2216,8 @@ pub fn builtin_definitions() -> Vec<ComponentDefinition> {
                 somatic_roles: vec!["ignore".to_owned()],
                 ..Default::default()
             },
+            pin_roles: vec![],
+            circuit_requirements: CircuitRequirements::default(),
             mcu_pins: vec![],
         },
     ]
@@ -1728,6 +2259,11 @@ fn passive_def(
             lib_id_patterns: lib_patterns.iter().map(|s| (*s).to_owned()).collect(),
             value_or_footprint_patterns: vec![],
             ref_prefixes: ref_prefixes.iter().map(|s| (*s).to_owned()).collect(),
+        },
+        pin_roles: vec![],
+        circuit_requirements: CircuitRequirements {
+            driver_pattern: DriverPattern::Passive,
+            ..Default::default()
         },
         mcu_pins: vec![],
     }

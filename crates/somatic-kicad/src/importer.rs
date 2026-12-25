@@ -1,22 +1,28 @@
-use crate::cli::KicadCli;
+use crate::cli::{KicadCli, KicadCliError};
 use crate::erc::{ErcError, parse_kicad_erc_json};
 use crate::netlist::{NetlistError, parse_kicad_netlist};
 use crate::pcb::{ParsedPcb, PcbError, parse_kicad_pcb};
-use crate::schematic::{SchematicError, parse_kicad_schematic};
 use somatic_core::{ComponentRegistry, ErcReport, ImportedHardware, Vec2Mm};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Error)]
 pub enum KicadImportError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Unsupported KiCad file extension '{0}'")]
+    #[error("Unsupported KiCad file extension '{0}' (expected .kicad_sch or .net)")]
     UnsupportedExtension(String),
+    #[error(
+        "kicad-cli is required to import .kicad_sch files directly (not found in PATH or KICAD_CLI). Install KiCad 8+ or export a KiCad S-expression netlist (.net)."
+    )]
+    KicadCliUnavailable,
+    #[error("kicad-cli error: {0}")]
+    KicadCli(#[from] KicadCliError),
     #[error("Netlist import error: {0}")]
     Netlist(#[from] NetlistError),
-    #[error("Schematic import error: {0}")]
-    Schematic(#[from] SchematicError),
     #[error("PCB import error: {0}")]
     Pcb(#[from] PcbError),
     #[error("ERC JSON error: {0}")]
@@ -25,13 +31,12 @@ pub enum KicadImportError {
 
 /// Import authoritative electrical hardware from a KiCad schematic (`.kicad_sch`) or netlist (`.net`).
 ///
-/// When importing `.kicad_sch` and `prefer_kicad_cli` is true, Somatic invokes `kicad-cli sch export netlist`
-/// (and `kicad-cli sch erc --format json`) if `kicad-cli` is available; otherwise it transparently falls back
-/// to the native Rust `.kicad_sch` S-expression parser and loads a sidecar `.erc.json` if present.
+/// - `.kicad_sch` executes `kicad-cli sch export netlist --format kicadsexpr` and
+///   `kicad-cli sch erc --format json --severity-all` as the single authoritative electrical backend.
+/// - `.net` parses a KiCad S-expression netlist directly and loads a sidecar `.erc.json` if present.
 pub fn import_schematic_path(
     path: &Path,
     registry: &ComponentRegistry,
-    prefer_kicad_cli: bool,
 ) -> Result<ImportedHardware, KicadImportError> {
     let ext = path
         .extension()
@@ -50,43 +55,48 @@ pub fn import_schematic_path(
             Ok(hw)
         }
         "kicad_sch" => {
-            if prefer_kicad_cli && let Some(cli) = KicadCli::detect() {
-                let tmp_dir = std::env::temp_dir();
-                let stamp = std::process::id();
-                let net_out = tmp_dir.join(format!("somatic_export_{stamp}.net"));
-                let erc_out = tmp_dir.join(format!("somatic_erc_{stamp}.json"));
-
-                if cli.export_netlist(path, &net_out).is_ok()
-                    && let Ok(net_raw) = std::fs::read_to_string(&net_out)
-                {
-                    let _ = std::fs::remove_file(&net_out);
-                    let mut hw = parse_kicad_netlist(
-                        &display_path,
-                        "kicad-cli sch export netlist",
-                        &net_raw,
-                        registry,
-                    )?;
-                    if cli.run_erc(path, &erc_out).is_ok()
-                        && let Ok(erc_raw) = std::fs::read_to_string(&erc_out)
-                    {
-                        let _ = std::fs::remove_file(&erc_out);
-                        if let Ok(erc) = parse_kicad_erc_json(&erc_raw) {
-                            hw.erc_report = Some(erc);
-                        }
-                    }
-                    return Ok(hw);
-                }
-            }
-
-            let raw = std::fs::read_to_string(path)?;
-            let mut hw = parse_kicad_schematic(&display_path, &raw, registry)?;
-            if let Some(erc) = try_load_sidecar_erc(path) {
-                hw.erc_report = Some(erc);
-            }
-            Ok(hw)
+            let cli = KicadCli::detect().ok_or(KicadImportError::KicadCliUnavailable)?;
+            import_schematic_with_cli(path, &cli, registry)
         }
         other => Err(KicadImportError::UnsupportedExtension(other.to_owned())),
     }
+}
+
+/// Execute `kicad-cli` explicitly on a `.kicad_sch` root schematic to export its authoritative
+/// netlist and ERC report.
+pub fn import_schematic_with_cli(
+    path: &Path,
+    cli: &KicadCli,
+    registry: &ComponentRegistry,
+) -> Result<ImportedHardware, KicadImportError> {
+    let display_path = path.display().to_string();
+    let tmp_dir = std::env::temp_dir();
+    let pid = std::process::id();
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let net_out = tmp_dir.join(format!("somatic_export_{pid}_{seq}.net"));
+    let erc_out = tmp_dir.join(format!("somatic_erc_{pid}_{seq}.json"));
+
+    cli.export_netlist(path, &net_out)?;
+    let net_raw = std::fs::read_to_string(&net_out)?;
+    let _ = std::fs::remove_file(&net_out);
+
+    let mut hw = parse_kicad_netlist(
+        &display_path,
+        "kicad-cli sch export netlist",
+        &net_raw,
+        registry,
+    )?;
+
+    if cli.run_erc(path, &erc_out).is_ok()
+        && let Ok(erc_raw) = std::fs::read_to_string(&erc_out)
+    {
+        let _ = std::fs::remove_file(&erc_out);
+        hw.erc_report = Some(parse_kicad_erc_json(&erc_raw)?);
+    } else {
+        let _ = std::fs::remove_file(&erc_out);
+    }
+
+    Ok(hw)
 }
 
 pub fn import_pcb_path(

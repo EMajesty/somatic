@@ -14,6 +14,7 @@ pub struct ReimportAddedItem {
     pub id: ComponentId,
     pub reference: String,
     pub value: String,
+    pub sheet_path: String,
     pub definition_id: DefinitionId,
 }
 
@@ -28,6 +29,17 @@ pub struct ReimportUpdatedItem {
     pub preserved_bindings: usize,
 }
 
+/// Explicitly tracks when a component at the same stable identity (or same reference)
+/// changed its electrical class / `ComponentDefinition` (e.g., Button replaced with Potentiometer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReimportReplacedItem {
+    pub id: ComponentId,
+    pub reference: String,
+    pub old_definition: DefinitionId,
+    pub new_definition: DefinitionId,
+    pub affected_bindings: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReimportRemovedItem {
     pub id: ComponentId,
@@ -37,31 +49,94 @@ pub struct ReimportRemovedItem {
     pub affected_composites: Vec<String>,
 }
 
+/// Hard conflict detected in the incoming schematic (duplicate `Somatic_Id`, UUID path, or Reference).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReimportConflict {
+    pub kind: String,
+    pub message: String,
+    pub references: Vec<String>,
+}
+
 /// Reviewable schematic reimport diff & application plan.
 #[derive(Clone, Debug)]
 pub struct SchematicReimportPlan {
     pub incoming_hardware: ImportedHardware,
     pub added: Vec<ReimportAddedItem>,
     pub updated: Vec<ReimportUpdatedItem>,
+    pub replaced: Vec<ReimportReplacedItem>,
     pub removed: Vec<ReimportRemovedItem>,
+    pub conflicts: Vec<ReimportConflict>,
     pub derived_preview: DerivedTopology,
     pub metadata_composites: Vec<CompositeControl>,
 }
 
 impl SchematicReimportPlan {
+    pub fn has_blocking_conflicts(&self) -> bool {
+        !self.conflicts.is_empty()
+    }
+
     pub fn has_changes(&self) -> bool {
-        !self.added.is_empty() || !self.updated.is_empty() || !self.removed.is_empty()
+        !self.added.is_empty()
+            || !self.updated.is_empty()
+            || !self.replaced.is_empty()
+            || !self.removed.is_empty()
     }
 }
 
-/// Compute a reviewable schematic reimport plan that preserves stable identities,
-/// layout placements, composites, and MIDI behaviour mappings.
+/// Compute a hardened, reviewable schematic reimport plan.
+///
+/// - Detects duplicate `Somatic_Id`, duplicate hierarchical UUID paths, and duplicate references.
+/// - Preserves layout, composites, parameter overrides, and MIDI bindings across reference renames.
+/// - Explicitly flags replaced components (definition/class changed) instead of silently reusing mismatched bindings.
 pub fn plan_schematic_reimport(
     project: &SomaticProject,
     mut incoming: ImportedHardware,
     registry: &ComponentRegistry,
 ) -> SchematicReimportPlan {
-    // Re-classify incoming components while preserving user definition overrides on matching IDs
+    let mut conflicts = Vec::new();
+
+    // 1. Detect duplicate stable IDs and duplicate non-power reference designators
+    let mut seen_ids: BTreeMap<ComponentId, Vec<String>> = BTreeMap::new();
+    let mut seen_refs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for c in &incoming.components {
+        seen_ids
+            .entry(c.id.clone())
+            .or_default()
+            .push(c.reference.clone());
+        if !c.reference.starts_with('#') {
+            seen_refs
+                .entry(c.reference.to_ascii_uppercase())
+                .or_default()
+                .push(c.id.0.clone());
+        }
+    }
+    for (dup_id, refs) in seen_ids {
+        if refs.len() > 1 {
+            conflicts.push(ReimportConflict {
+                kind: "duplicate_identity".to_owned(),
+                message: format!(
+                    "Duplicate stable ComponentId '{}' shared by references: {}",
+                    dup_id,
+                    refs.join(", ")
+                ),
+                references: refs,
+            });
+        }
+    }
+    for (dup_ref, ids) in seen_refs {
+        if ids.len() > 1 {
+            conflicts.push(ReimportConflict {
+                kind: "duplicate_reference".to_owned(),
+                message: format!(
+                    "Duplicate reference designator '{}' appears {} times in KiCad netlist (annotate schematic in KiCad!)",
+                    dup_ref,
+                    ids.len()
+                ),
+                references: vec![dup_ref],
+            });
+        }
+    }
+
     let existing_by_id: BTreeMap<&ComponentId, &ImportedComponent> = project
         .hardware
         .components
@@ -69,12 +144,12 @@ pub fn plan_schematic_reimport(
         .map(|c| (&c.id, c))
         .collect();
 
+    // Carry forward user overrides & custom display labels ONLY when component definition wasn't replaced
     for comp in &mut incoming.components {
         if let Some(prev) = existing_by_id.get(&comp.id) {
-            if prev.definition_override.is_some() {
+            if prev.definition_id == comp.definition_id && prev.definition_override.is_some() {
                 comp.definition_override = prev.definition_override.clone();
             }
-            // Preserve custom display name if user renamed it away from reference
             if prev.display_name != prev.reference && comp.display_name == comp.reference {
                 comp.display_name = prev.display_name.clone();
             }
@@ -85,23 +160,33 @@ pub fn plan_schematic_reimport(
 
     let mut added = Vec::new();
     let mut updated = Vec::new();
+    let mut replaced = Vec::new();
     let mut removed = Vec::new();
 
     for comp in &incoming.components {
         if let Some(prev) = existing_by_id.get(&comp.id) {
-            if prev.reference != comp.reference
+            let bindings_n = project
+                .behaviour
+                .bindings
+                .iter()
+                .filter(|b| b.component_id == comp.id)
+                .count();
+
+            if prev.effective_definition_id() != comp.effective_definition_id() {
+                replaced.push(ReimportReplacedItem {
+                    id: comp.id.clone(),
+                    reference: comp.reference.clone(),
+                    old_definition: prev.effective_definition_id().clone(),
+                    new_definition: comp.effective_definition_id().clone(),
+                    affected_bindings: bindings_n,
+                });
+            } else if prev.reference != comp.reference
                 || prev.value != comp.value
                 || prev.lib_id != comp.lib_id
                 || prev.footprint != comp.footprint
-                || prev.definition_id != comp.definition_id
+                || prev.sheet_path != comp.sheet_path
                 || prev.pins != comp.pins
             {
-                let bindings_n = project
-                    .behaviour
-                    .bindings
-                    .iter()
-                    .filter(|b| b.component_id == comp.id)
-                    .count();
                 updated.push(ReimportUpdatedItem {
                     id: comp.id.clone(),
                     old_reference: prev.reference.clone(),
@@ -117,6 +202,7 @@ pub fn plan_schematic_reimport(
                 id: comp.id.clone(),
                 reference: comp.reference.clone(),
                 value: comp.value.clone(),
+                sheet_path: comp.sheet_path.clone(),
                 definition_id: comp.effective_definition_id().clone(),
             });
         }
@@ -154,18 +240,18 @@ pub fn plan_schematic_reimport(
         incoming_hardware: incoming,
         added,
         updated,
+        replaced,
         removed,
+        conflicts,
         derived_preview,
         metadata_composites,
     }
 }
 
-/// Apply an approved schematic reimport plan to `project`.
 pub fn apply_schematic_reimport(project: &mut SomaticProject, plan: SchematicReimportPlan) {
     let removed_ids: Vec<ComponentId> = plan.removed.iter().map(|r| r.id.clone()).collect();
     project.hardware = plan.incoming_hardware;
 
-    // Clean up only removed electrical components while preserving all surviving ones!
     if !removed_ids.is_empty() {
         project
             .layout
@@ -185,7 +271,6 @@ pub fn apply_schematic_reimport(project: &mut SomaticProject, plan: SchematicRei
         project.layout.prune_empty_groups();
     }
 
-    // Merge metadata-declared composites (without duplicating existing user/metadata ones)
     for meta_comp in plan.metadata_composites {
         if let Some(existing) = project
             .layout
@@ -200,20 +285,27 @@ pub fn apply_schematic_reimport(project: &mut SomaticProject, plan: SchematicRei
     }
 }
 
-/// Discover composites declared in KiCad via the `Somatic_Composite` symbol property.
+/// Discover composites declared in KiCad via `Somatic_Composite`, scoped per hierarchical sheet
+/// so repeated sheet instances automatically create independent composites (e.g. `Channel1/enc` vs `Channel2/enc`)!
 pub fn extract_metadata_composites(
     hardware: &ImportedHardware,
     registry: &ComponentRegistry,
 ) -> Vec<CompositeControl> {
     let mut grouped: BTreeMap<String, Vec<&ImportedComponent>> = BTreeMap::new();
     for comp in &hardware.components {
-        if let Some(key) = comp
+        if let Some(raw_key) = comp
             .properties
             .get(kicad_props::COMPOSITE)
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
         {
-            grouped.entry(key.to_owned()).or_default().push(comp);
+            let sheet_prefix = comp.sheet_path.trim_matches('/');
+            let scoped_key = if sheet_prefix.is_empty() {
+                raw_key.to_owned()
+            } else {
+                format!("{sheet_prefix}/{raw_key}")
+            };
+            grouped.entry(scoped_key).or_default().push(comp);
         }
     }
 
@@ -272,13 +364,14 @@ pub fn extract_metadata_composites(
 }
 
 // ============================================================================
-// OPTIONAL PCB IMPORT & REVIEWABLE PLACEMENT UPDATE
+// HARDENED OPTIONAL PCB IMPORT (NEVER GUESSES ON AMBIGUOUS FOOTPRINTS)
 // ============================================================================
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PcbFootprintPlacement {
     pub reference: String,
-    pub kicad_uuid: Option<String>,
+    /// Full hierarchical KiCad `(path "/<sheet_uuid>/<sym_uuid>")` if present on the footprint.
+    pub kicad_path: Option<String>,
     pub local_pos_mm: Vec2Mm,
     pub local_rot_deg: f32,
 }
@@ -295,13 +388,25 @@ pub struct PcbPlacementDelta {
     pub was_manual_override: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PcbAmbiguousMatch {
+    pub footprint_ref: String,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct PcbImportPlan {
     pub assembly: PcbAssembly,
     pub matched: Vec<PcbPlacementDelta>,
+    pub ambiguous_matches: Vec<PcbAmbiguousMatch>,
+    pub duplicate_footprints: Vec<String>,
     pub unmatched_footprints: Vec<String>,
 }
 
+/// Match PCB footprints against imported schematic components with strict disambiguation:
+/// 1. Exact hierarchical UUID path `(path "/<sheet_uuid>/<sym_uuid>")`
+/// 2. Unambiguous leaf UUID (rejected if shared across repeated hierarchical sheet instances!)
+/// 3. Unambiguous Reference designator (rejected if duplicated on PCB or schematic!)
 pub fn plan_pcb_import(
     project: &SomaticProject,
     assembly: PcbAssembly,
@@ -309,21 +414,63 @@ pub fn plan_pcb_import(
     registry: &ComponentRegistry,
 ) -> PcbImportPlan {
     let mut matched = Vec::new();
+    let mut ambiguous_matches = Vec::new();
+    let mut duplicate_footprints = Vec::new();
     let mut unmatched_footprints = Vec::new();
+    let mut claimed_components: BTreeSet<ComponentId> = BTreeSet::new();
 
     for fp in footprints {
-        let matched_comp = fp
-            .kicad_uuid
-            .as_deref()
-            .and_then(|u| project.hardware.component_by_uuid(u))
-            .or_else(|| project.hardware.component_by_reference(&fp.reference));
+        let resolved: Result<Option<&ImportedComponent>, String> =
+            if let Some(ref kpath) = fp.kicad_path {
+                if let Some(exact) = project.hardware.component_by_kicad_path(kpath) {
+                    Ok(Some(exact))
+                } else {
+                    let leaf_hits = project.hardware.components_by_leaf_uuid(kpath);
+                    if leaf_hits.len() == 1 {
+                        Ok(Some(leaf_hits[0]))
+                    } else if leaf_hits.len() > 1 {
+                        Err(format!(
+                            "Footprint '{}' UUID '{}' matches {} repeated-sheet components ({})",
+                            fp.reference,
+                            kpath,
+                            leaf_hits.len(),
+                            leaf_hits
+                                .iter()
+                                .map(|c| c.reference.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ))
+                    } else {
+                        match_by_unique_reference(project, &fp.reference)
+                    }
+                }
+            } else {
+                match_by_unique_reference(project, &fp.reference)
+            };
 
-        let Some(comp) = matched_comp else {
-            unmatched_footprints.push(fp.reference.clone());
-            continue;
+        let comp = match resolved {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                unmatched_footprints.push(fp.reference.clone());
+                continue;
+            }
+            Err(reason) => {
+                ambiguous_matches.push(PcbAmbiguousMatch {
+                    footprint_ref: fp.reference.clone(),
+                    reason,
+                });
+                continue;
+            }
         };
 
-        // Skip passive parts (resistors/caps/etc.) from cluttering the controller surface
+        if !claimed_components.insert(comp.id.clone()) {
+            duplicate_footprints.push(format!(
+                "Multiple PCB footprints matched schematic component '{}' ({})",
+                comp.reference, fp.reference
+            ));
+            continue;
+        }
+
         if let Some(def) = registry.get(comp.effective_definition_id())
             && def.is_passive()
         {
@@ -350,7 +497,24 @@ pub fn plan_pcb_import(
     PcbImportPlan {
         assembly,
         matched,
+        ambiguous_matches,
+        duplicate_footprints,
         unmatched_footprints,
+    }
+}
+
+fn match_by_unique_reference<'a>(
+    project: &'a SomaticProject,
+    reference: &str,
+) -> Result<Option<&'a ImportedComponent>, String> {
+    let hits = project.hardware.components_by_reference(reference);
+    match hits.len() {
+        0 => Ok(None),
+        1 => Ok(Some(hits[0])),
+        n => Err(format!(
+            "Reference '{}' matches {} schematic components",
+            reference, n
+        )),
     }
 }
 

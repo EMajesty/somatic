@@ -38,6 +38,7 @@
 
           packages = with pkgs; [
             rust-analyzer
+            kicad-small
           ];
 
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
@@ -45,16 +46,17 @@
           RUST_LOG = "somatic=info";
 
           shellHook = ''
-            echo "Somatic dev environment ready (rustc $(rustc --version))"
+            echo "Somatic dev environment ready (rustc $(rustc --version), kicad-cli $(kicad-cli --version 2>/dev/null || echo unavailable))"
           '';
         };
 
         packages.default = pkgs.rustPlatform.buildRustPackage {
           pname = "somatic";
-          version = "0.1.0";
+          version = "0.2.0";
           src = self;
           cargoLock.lockFile = ./Cargo.lock;
           inherit nativeBuildInputs buildInputs;
+          nativeCheckInputs = [ pkgs.kicad-small ];
 
           postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
             patchelf --add-rpath "${pkgs.lib.makeLibraryPath runtimeLibs}" $out/bin/somatic

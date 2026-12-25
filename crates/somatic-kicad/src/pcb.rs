@@ -1,6 +1,7 @@
 use crate::sexpr::parse_sexpr;
 use somatic_core::{
     AssemblyId, LineSegmentMm, MountingHole, PcbAssembly, PcbFootprintPlacement, Vec2Mm,
+    normalize_kicad_path,
 };
 use thiserror::Error;
 
@@ -18,8 +19,8 @@ pub struct ParsedPcb {
     pub footprints: Vec<PcbFootprintPlacement>,
 }
 
-/// Parse a real KiCad 7/8/9 `.kicad_pcb` file for board geometry (`Edge.Cuts`),
-/// mounting holes, and footprint coordinates/rotations/UUID paths.
+/// Parse a real KiCad 7/8/9/10 `.kicad_pcb` file for board geometry (`Edge.Cuts`),
+/// mounting holes, and footprint coordinates/rotations/hierarchical UUID paths.
 pub fn parse_kicad_pcb(
     source_path: &str,
     assembly_name: &str,
@@ -83,7 +84,7 @@ pub fn parse_kicad_pcb(
     struct RawFootprint {
         fp_lib: String,
         reference: String,
-        sch_uuid: Option<String>,
+        kicad_path: Option<String>,
         pos: Vec2Mm,
         rot: f32,
         drill_mm: Option<f32>,
@@ -102,7 +103,7 @@ pub fn parse_kicad_pcb(
             })
             .unwrap_or((0.0, 0.0, 0.0));
 
-        // KiCad 8/9: `(property "Reference" "SW1" ...)`; KiCad 7: `(fp_text reference "SW1" ...)`
+        // KiCad 8/9/10: `(property "Reference" "SW1" ...)`; KiCad 7: `(fp_text reference "SW1" ...)`
         let reference = fp
             .find_children("property")
             .find(|p| p.str_arg(1) == Some("Reference"))
@@ -115,11 +116,12 @@ pub fn parse_kicad_pcb(
             .unwrap_or("")
             .to_owned();
 
-        let sch_uuid = fp
+        // Preserve full hierarchical sheet+symbol path `(path "/<sheet_uuid>/<sym_uuid>")`
+        let kicad_path = fp
             .find_child("path")
             .and_then(|p| p.str_arg(1))
-            .map(|s| s.trim_start_matches('/').to_owned())
-            .filter(|s| !s.is_empty());
+            .map(normalize_kicad_path)
+            .filter(|s| s != "/");
 
         let drill_mm = fp
             .find_children("pad")
@@ -130,7 +132,7 @@ pub fn parse_kicad_pcb(
         raw_fps.push(RawFootprint {
             fp_lib,
             reference,
-            sch_uuid,
+            kicad_path,
             pos: Vec2Mm::new(x, y),
             rot,
             drill_mm,
@@ -182,7 +184,7 @@ pub fn parse_kicad_pcb(
     for RawFootprint {
         fp_lib,
         reference,
-        sch_uuid: kicad_uuid,
+        kicad_path,
         pos: abs_pos,
         rot,
         drill_mm,
@@ -208,7 +210,7 @@ pub fn parse_kicad_pcb(
         }
         footprints.push(PcbFootprintPlacement {
             reference,
-            kicad_uuid,
+            kicad_path,
             local_pos_mm: local_pos,
             local_rot_deg: rot,
         });

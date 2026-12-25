@@ -1,0 +1,4870 @@
+(export
+	(version "E")
+	(design
+		(source "/home/emaj/git/somatic/examples/kicad/somatic-m1/somatic-m1.kicad_sch")
+		(date "2026-12-25T17:25:54")
+		(tool "Eeschema 10.0.4")
+		(sheet
+			(number "1")
+			(name "/")
+			(tstamps "/")
+			(title_block
+				(title "Somatic M1 — RP2040 Hybrid Performance Controller")
+				(company "Somatic Reference Design (somati.cc)")
+				(rev "2.0")
+				(date "2026-04-01")
+				(source "somatic-m1.kicad_sch")
+				(comment
+					(number "1")
+					(value "")
+				)
+				(comment
+					(number "2")
+					(value "")
+				)
+				(comment
+					(number "3")
+					(value "")
+				)
+				(comment
+					(number "4")
+					(value "")
+				)
+				(comment
+					(number "5")
+					(value "")
+				)
+				(comment
+					(number "6")
+					(value "")
+				)
+				(comment
+					(number "7")
+					(value "")
+				)
+				(comment
+					(number "8")
+					(value "")
+				)
+				(comment
+					(number "9")
+					(value "")
+				)
+			)
+		)
+		(sheet
+			(number "2")
+			(name "/Channel_1/")
+			(tstamps "/a2d5ad6a-f6ce-5be2-a3f7-571a616a3edf/")
+			(title_block
+				(title "Channel Strip Sub-Sheet")
+				(company "Somatic Reference Design (somati.cc)")
+				(rev "2.0")
+				(date "2026-04-01")
+				(source "channel_strip.kicad_sch")
+				(comment
+					(number "1")
+					(value "")
+				)
+				(comment
+					(number "2")
+					(value "")
+				)
+				(comment
+					(number "3")
+					(value "")
+				)
+				(comment
+					(number "4")
+					(value "")
+				)
+				(comment
+					(number "5")
+					(value "")
+				)
+				(comment
+					(number "6")
+					(value "")
+				)
+				(comment
+					(number "7")
+					(value "")
+				)
+				(comment
+					(number "8")
+					(value "")
+				)
+				(comment
+					(number "9")
+					(value "")
+				)
+			)
+		)
+		(sheet
+			(number "3")
+			(name "/Channel_2/")
+			(tstamps "/e0f11425-71bb-5720-b4e8-bcb59d6f6500/")
+			(title_block
+				(title "Channel Strip Sub-Sheet")
+				(company "Somatic Reference Design (somati.cc)")
+				(rev "2.0")
+				(date "2026-04-01")
+				(source "channel_strip.kicad_sch")
+				(comment
+					(number "1")
+					(value "")
+				)
+				(comment
+					(number "2")
+					(value "")
+				)
+				(comment
+					(number "3")
+					(value "")
+				)
+				(comment
+					(number "4")
+					(value "")
+				)
+				(comment
+					(number "5")
+					(value "")
+				)
+				(comment
+					(number "6")
+					(value "")
+				)
+				(comment
+					(number "7")
+					(value "")
+				)
+				(comment
+					(number "8")
+					(value "")
+				)
+				(comment
+					(number "9")
+					(value "")
+				)
+			)
+		)
+	)
+	(components
+		(comp
+			(ref "D3")
+			(value "SK6812MINI")
+			(footprint "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+			(fields
+				(field
+					(name "Somatic_Composite") "pad_kick")
+				(field
+					(name "Somatic_Composite_Kind") "rgb_velocity_pad")
+				(field
+					(name "Footprint") "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "LED_SK6812_MINI")
+				(description "")
+			)
+			(property
+				(name "Somatic_Composite")
+				(value "pad_kick")
+			)
+			(property
+				(name "Somatic_Composite_Kind")
+				(value "rgb_velocity_pad")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "39020f17-6f3d-5f26-8ef4-1abdc38e6a36")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D4")
+			(value "SK6812MINI")
+			(footprint "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Meter LED")
+				(field
+					(name "Footprint") "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "LED_SK6812_MINI")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Meter LED")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "40df31e8-1396-5916-a81d-20fb0b06cf96")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D10")
+			(value "1N4148")
+			(footprint "Diode_SMD:D_SOD-123")
+			(fields
+				(field
+					(name "Footprint") "Diode_SMD:D_SOD-123")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "D")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "3b499a5e-4ac7-5ad2-88b1-d92fe94ba7dc")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D11")
+			(value "1N4148")
+			(footprint "Diode_SMD:D_SOD-123")
+			(fields
+				(field
+					(name "Footprint") "Diode_SMD:D_SOD-123")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "D")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "57dd8f34-e914-5d12-a189-9e15aa7e3c8b")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D12")
+			(value "1N4148")
+			(footprint "Diode_SMD:D_SOD-123")
+			(fields
+				(field
+					(name "Footprint") "Diode_SMD:D_SOD-123")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "D")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "d306610d-9f4f-5090-850b-b47c9f98403b")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D13")
+			(value "1N4148")
+			(footprint "Diode_SMD:D_SOD-123")
+			(fields
+				(field
+					(name "Footprint") "Diode_SMD:D_SOD-123")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "D")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "dd78a35f-aac1-5d4d-9f32-9c388fbe52c3")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D20")
+			(value "LED_Green")
+			(footprint "LED_SMD:LED_0603_1608Metric")
+			(fields
+				(field
+					(name "Somatic_Label") "Status LED")
+				(field
+					(name "Footprint") "LED_SMD:LED_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "LED")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Status LED")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "ee70e513-78e7-5a8e-8d0d-a0292e3bef65")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D30")
+			(value "LED_Amber")
+			(footprint "LED_SMD:LED_0603_1608Metric")
+			(fields
+				(field
+					(name "Somatic_Label") "PWM LED 1")
+				(field
+					(name "Footprint") "LED_SMD:LED_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "LED")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "PWM LED 1")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "d76ef76d-c4cf-55f3-9ba0-e828594ee5a8")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D31")
+			(value "LED_Amber")
+			(footprint "LED_SMD:LED_0603_1608Metric")
+			(fields
+				(field
+					(name "Somatic_Label") "PWM LED 2")
+				(field
+					(name "Footprint") "LED_SMD:LED_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "LED")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "PWM LED 2")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "906e63b1-b465-543e-8913-b47541889158")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "DISP1")
+			(value "SSD1306_128x64")
+			(footprint "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical")
+			(fields
+				(field
+					(name "Somatic_Label") "Main OLED")
+				(field
+					(name "I2C_Address") "0x3C")
+				(field
+					(name "Footprint") "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "OLED_SSD1306_I2C")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Main OLED")
+			)
+			(property
+				(name "I2C_Address")
+				(value "0x3C")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "28fd6710-8299-51d3-88f8-3ff69fed1eb1")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "4")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "FSR1")
+			(value "FSR402")
+			(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+			(fields
+				(field
+					(name "Somatic_Label") "Kick Pad")
+				(field
+					(name "Somatic_Composite") "pad_kick")
+				(field
+					(name "Somatic_Composite_Kind") "rgb_velocity_pad")
+				(field
+					(name "Footprint") "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "FSR_Pad")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Kick Pad")
+			)
+			(property
+				(name "Somatic_Composite")
+				(value "pad_kick")
+			)
+			(property
+				(name "Somatic_Composite_Kind")
+				(value "rgb_velocity_pad")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "cffd5002-0898-587c-b33e-99c68bdc6501")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "FSR2")
+			(value "FSR402")
+			(footprint "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+			(fields
+				(field
+					(name "Somatic_Label") "Snare Pad")
+				(field
+					(name "Footprint") "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "FSR_Pad")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Snare Pad")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "a9d083d0-b911-50e0-b409-c633ecdb41be")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R1")
+			(value "4.7k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "75d08114-9a54-5f43-bb93-710acfbdc907")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R2")
+			(value "4.7k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "eca75d3d-3c74-5445-bc1a-c899f07e8371")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R10")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "ec723607-518c-5761-ac2d-5f3ba7f39ecf")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R11")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "a3eb6668-123a-5729-b870-ee0e32f8deb3")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R12")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "2dbc6f8d-cf7b-5d36-bb56-f37f4c07d780")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R13")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "ca6c9757-e32f-5a91-8e94-9b45136c7780")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R14")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "2b9f0379-2f9f-531d-bc9c-d4970f178821")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R20")
+			(value "330")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "ba94d002-6935-5f21-9e6b-15260676f908")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R30")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "d1dda6ad-1a3c-5813-8bd4-e7d704fc87df")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "R31")
+			(value "10k")
+			(footprint "Resistor_SMD:R_0603_1608Metric")
+			(fields
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Device")
+				(part "R")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "f4be0b55-299f-5bb5-bb76-b4bd0c74d5f7")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "RV3")
+			(value "10k_Slide")
+			(footprint "Potentiometer_THT:Potentiometer_Bourns_PTA4543_Single_Slide")
+			(fields
+				(field
+					(name "Somatic_Label") "Master Fader")
+				(field
+					(name "Footprint") "Potentiometer_THT:Potentiometer_Bourns_PTA4543_Single_Slide")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Fader_Linear_60mm")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Master Fader")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "27378d27-5820-50ca-acb0-eb0c925cf3ae")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW3")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Scene A")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Scene A")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "8439d049-d2d6-5bd9-b55b-35ab44ba6e2b")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW4")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Layer")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Layer")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "608fbf28-23b9-519c-a627-393b8e56fab0")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW10")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Pad 1")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Pad 1")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "6e3fdcff-c9e6-5e25-9686-14474f914e70")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW11")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Pad 2")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Pad 2")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "6889505c-cd08-5fce-bc60-a38e29afa489")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW12")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Pad 3")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Pad 3")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "2535a697-2b5f-51b0-a3c8-86ecb66f445b")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW13")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Pad 4")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Pad 4")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "b8c69ad0-85b6-56a0-ada9-fa27a7de870a")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "U1")
+			(value "RaspberryPi_Pico")
+			(footprint "Module:RPi_Pico_SMD_TH")
+			(fields
+				(field
+					(name "Footprint") "Module:RPi_Pico_SMD_TH")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "RaspberryPi_Pico")
+				(description "Raspberry Pi Pico RP2040 MCU module for Somatic MIDI controllers")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "6e8ea5d7-4c73-5e32-b0f5-21723205d4d4")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "5")
+						)
+						(pin
+							(num "6")
+						)
+						(pin
+							(num "7")
+						)
+						(pin
+							(num "9")
+						)
+						(pin
+							(num "10")
+						)
+						(pin
+							(num "11")
+						)
+						(pin
+							(num "12")
+						)
+						(pin
+							(num "14")
+						)
+						(pin
+							(num "15")
+						)
+						(pin
+							(num "16")
+						)
+						(pin
+							(num "17")
+						)
+						(pin
+							(num "19")
+						)
+						(pin
+							(num "20")
+						)
+						(pin
+							(num "21")
+						)
+						(pin
+							(num "22")
+						)
+						(pin
+							(num "24")
+						)
+						(pin
+							(num "25")
+						)
+						(pin
+							(num "26")
+						)
+						(pin
+							(num "27")
+						)
+						(pin
+							(num "29")
+						)
+						(pin
+							(num "31")
+						)
+						(pin
+							(num "32")
+						)
+						(pin
+							(num "34")
+						)
+						(pin
+							(num "36")
+						)
+						(pin
+							(num "40")
+						)
+						(pin
+							(num "38")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "U2")
+			(value "74HC165")
+			(footprint "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
+			(fields
+				(field
+					(name "Footprint") "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "ShiftReg_74HC165")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "d1297d65-9aeb-5284-bc36-bf9d6cb7d249")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+						(pin
+							(num "10")
+						)
+						(pin
+							(num "9")
+						)
+						(pin
+							(num "16")
+						)
+						(pin
+							(num "8")
+						)
+						(pin
+							(num "11")
+						)
+						(pin
+							(num "12")
+						)
+						(pin
+							(num "13")
+						)
+						(pin
+							(num "14")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "5")
+						)
+						(pin
+							(num "6")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "U3")
+			(value "74HC595")
+			(footprint "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
+			(fields
+				(field
+					(name "Footprint") "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "ShiftReg_74HC595")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "f89246f1-7906-5967-9991-f975812dc867")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "14")
+						)
+						(pin
+							(num "11")
+						)
+						(pin
+							(num "12")
+						)
+						(pin
+							(num "9")
+						)
+						(pin
+							(num "16")
+						)
+						(pin
+							(num "8")
+						)
+						(pin
+							(num "15")
+						)
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "5")
+						)
+						(pin
+							(num "6")
+						)
+						(pin
+							(num "7")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "U4")
+			(value "CD74HC4067")
+			(footprint "Package_SO:SSOP-24_5.3x8.2mm_P0.65mm")
+			(fields
+				(field
+					(name "Footprint") "Package_SO:SSOP-24_5.3x8.2mm_P0.65mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Mux_CD74HC4067")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "70ab3986-19a7-59f0-bca6-abb16b0d0077")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "10")
+						)
+						(pin
+							(num "11")
+						)
+						(pin
+							(num "14")
+						)
+						(pin
+							(num "13")
+						)
+						(pin
+							(num "15")
+						)
+						(pin
+							(num "24")
+						)
+						(pin
+							(num "12")
+						)
+						(pin
+							(num "9")
+						)
+						(pin
+							(num "8")
+						)
+						(pin
+							(num "7")
+						)
+						(pin
+							(num "6")
+						)
+						(pin
+							(num "5")
+						)
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "U5")
+			(value "TLC5947")
+			(footprint "Package_SO:HTSSOP-32-1EP_6.1x11mm_P0.65mm_EP4.1x6.5mm")
+			(fields
+				(field
+					(name "Footprint") "Package_SO:HTSSOP-32-1EP_6.1x11mm_P0.65mm_EP4.1x6.5mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Driver_TLC5947")
+				(description "")
+			)
+			(property
+				(name "Sheetname")
+				(value "somatic-m1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "somatic-m1.kicad_sch")
+			)
+			(sheetpath
+				(names "/")
+				(tstamps "/")
+			)
+			(tstamps "90de73fe-2acc-59c8-abe5-1df7343c8ee7")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "30")
+						)
+						(pin
+							(num "29")
+						)
+						(pin
+							(num "32")
+						)
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "5")
+						)
+						(pin
+							(num "6")
+						)
+						(pin
+							(num "7")
+						)
+						(pin
+							(num "8")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D1")
+			(value "SK6812MINI")
+			(footprint "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+			(fields
+				(field
+					(name "Somatic_Composite") "strip_enc")
+				(field
+					(name "Somatic_Composite_Kind") "illuminated_encoder")
+				(field
+					(name "Footprint") "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "LED_SK6812_MINI")
+				(description "")
+			)
+			(property
+				(name "Somatic_Composite")
+				(value "strip_enc")
+			)
+			(property
+				(name "Somatic_Composite_Kind")
+				(value "illuminated_encoder")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_1/")
+				(tstamps "/a2d5ad6a-f6ce-5be2-a3f7-571a616a3edf/")
+			)
+			(tstamps "71ac3cf8-d3a5-5fe4-b26b-79b457553086")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "ENC1")
+			(value "EC11")
+			(footprint "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Macro Enc")
+				(field
+					(name "Somatic_Composite") "strip_enc")
+				(field
+					(name "Somatic_Composite_Kind") "illuminated_encoder")
+				(field
+					(name "Footprint") "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Encoder_EC11_Switch")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Macro Enc")
+			)
+			(property
+				(name "Somatic_Composite")
+				(value "strip_enc")
+			)
+			(property
+				(name "Somatic_Composite_Kind")
+				(value "illuminated_encoder")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_1/")
+				(tstamps "/a2d5ad6a-f6ce-5be2-a3f7-571a616a3edf/")
+			)
+			(tstamps "d5f2c022-c89e-5ebb-b330-8ed9e90427eb")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "A")
+						)
+						(pin
+							(num "C")
+						)
+						(pin
+							(num "B")
+						)
+						(pin
+							(num "S1")
+						)
+						(pin
+							(num "S2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "RV1")
+			(value "10k_B")
+			(footprint "Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical")
+			(fields
+				(field
+					(name "Somatic_Label") "Filter Pot")
+				(field
+					(name "Footprint") "Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Potentiometer_Rotary")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Filter Pot")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_1/")
+				(tstamps "/a2d5ad6a-f6ce-5be2-a3f7-571a616a3edf/")
+			)
+			(tstamps "fd06c3ee-b642-5c4b-9f26-4f5457247424")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW1")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Strip Btn")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Strip Btn")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_1")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_1/")
+				(tstamps "/a2d5ad6a-f6ce-5be2-a3f7-571a616a3edf/")
+			)
+			(tstamps "542fd069-16f1-56f7-a7dd-419b87d1337e")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "D2")
+			(value "SK6812MINI")
+			(footprint "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+			(fields
+				(field
+					(name "Somatic_Composite") "strip_enc")
+				(field
+					(name "Somatic_Composite_Kind") "illuminated_encoder")
+				(field
+					(name "Footprint") "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "LED_SK6812_MINI")
+				(description "")
+			)
+			(property
+				(name "Somatic_Composite")
+				(value "strip_enc")
+			)
+			(property
+				(name "Somatic_Composite_Kind")
+				(value "illuminated_encoder")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_2")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_2/")
+				(tstamps "/e0f11425-71bb-5720-b4e8-bcb59d6f6500/")
+			)
+			(tstamps "71ac3cf8-d3a5-5fe4-b26b-79b457553086")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "4")
+						)
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "ENC2")
+			(value "EC11")
+			(footprint "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Macro Enc")
+				(field
+					(name "Somatic_Composite") "strip_enc")
+				(field
+					(name "Somatic_Composite_Kind") "illuminated_encoder")
+				(field
+					(name "Footprint") "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Encoder_EC11_Switch")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Macro Enc")
+			)
+			(property
+				(name "Somatic_Composite")
+				(value "strip_enc")
+			)
+			(property
+				(name "Somatic_Composite_Kind")
+				(value "illuminated_encoder")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_2")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_2/")
+				(tstamps "/e0f11425-71bb-5720-b4e8-bcb59d6f6500/")
+			)
+			(tstamps "d5f2c022-c89e-5ebb-b330-8ed9e90427eb")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "A")
+						)
+						(pin
+							(num "C")
+						)
+						(pin
+							(num "B")
+						)
+						(pin
+							(num "S1")
+						)
+						(pin
+							(num "S2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "RV2")
+			(value "10k_B")
+			(footprint "Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical")
+			(fields
+				(field
+					(name "Somatic_Label") "Filter Pot")
+				(field
+					(name "Footprint") "Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Potentiometer_Rotary")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Filter Pot")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_2")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_2/")
+				(tstamps "/e0f11425-71bb-5720-b4e8-bcb59d6f6500/")
+			)
+			(tstamps "fd06c3ee-b642-5c4b-9f26-4f5457247424")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "3")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+		(comp
+			(ref "SW2")
+			(value "SW_Push")
+			(footprint "Button_Switch_THT:SW_PUSH_12mm")
+			(fields
+				(field
+					(name "Somatic_Label") "Strip Btn")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(libsource
+				(lib "Somatic")
+				(part "Button_Tactile")
+				(description "")
+			)
+			(property
+				(name "Somatic_Label")
+				(value "Strip Btn")
+			)
+			(property
+				(name "Sheetname")
+				(value "Channel_2")
+			)
+			(property
+				(name "Sheetfile")
+				(value "channel_strip.kicad_sch")
+			)
+			(sheetpath
+				(names "/Channel_2/")
+				(tstamps "/e0f11425-71bb-5720-b4e8-bcb59d6f6500/")
+			)
+			(tstamps "542fd069-16f1-56f7-a7dd-419b87d1337e")
+			(units
+				(unit
+					(name "A")
+					(pins
+						(pin
+							(num "1")
+						)
+						(pin
+							(num "2")
+						)
+					)
+				)
+			)
+		)
+	)
+	(groups)
+	(variants)
+	(libparts
+		(libpart
+			(lib "Device")
+			(part "D")
+			(fields
+				(field
+					(name "Reference") "D")
+				(field
+					(name "Value") "1N4148")
+				(field
+					(name "Footprint") "Diode_SMD:D_SOD-123")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "K")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "A")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Device")
+			(part "LED")
+			(fields
+				(field
+					(name "Reference") "D")
+				(field
+					(name "Value") "LED")
+				(field
+					(name "Footprint") "LED_SMD:LED_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "K")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "A")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Device")
+			(part "R")
+			(fields
+				(field
+					(name "Reference") "R")
+				(field
+					(name "Value") "R")
+				(field
+					(name "Footprint") "Resistor_SMD:R_0603_1608Metric")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "Button_Tactile")
+			(fields
+				(field
+					(name "Reference") "SW")
+				(field
+					(name "Value") "Button_Tactile")
+				(field
+					(name "Footprint") "Button_Switch_THT:SW_PUSH_12mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.input.button")
+				(field
+					(name "Somatic_Role") "button")
+				(field
+					(name "Somatic_Label")
+				)
+				(field
+					(name "Somatic_Composite")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "1")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "2")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "Driver_TLC5947")
+			(fields
+				(field
+					(name "Reference") "U")
+				(field
+					(name "Value") "TLC5947")
+				(field
+					(name "Footprint") "Package_SO:HTSSOP-32-1EP_6.1x11mm_P0.65mm_EP4.1x6.5mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.driver.tlc5947")
+				(field
+					(name "Somatic_Role") "tlc5947")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "GND")
+					(type "power_in")
+				)
+				(pin
+					(num "3")
+					(name "SCLK")
+					(type "input")
+				)
+				(pin
+					(num "4")
+					(name "SIN")
+					(type "input")
+				)
+				(pin
+					(num "5")
+					(name "OUT0")
+					(type "open_collector")
+				)
+				(pin
+					(num "6")
+					(name "OUT1")
+					(type "open_collector")
+				)
+				(pin
+					(num "7")
+					(name "OUT2")
+					(type "open_collector")
+				)
+				(pin
+					(num "8")
+					(name "OUT3")
+					(type "open_collector")
+				)
+				(pin
+					(num "29")
+					(name "SOUT")
+					(type "output")
+				)
+				(pin
+					(num "30")
+					(name "XLAT")
+					(type "input")
+				)
+				(pin
+					(num "32")
+					(name "VCC")
+					(type "power_in")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "Encoder_EC11_Switch")
+			(fields
+				(field
+					(name "Reference") "ENC")
+				(field
+					(name "Value") "EC11")
+				(field
+					(name "Footprint") "Rotary_Encoder:RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.input.encoder")
+				(field
+					(name "Somatic_Role") "encoder")
+				(field
+					(name "Somatic_Label")
+				)
+				(field
+					(name "Somatic_Composite")
+				)
+			)
+			(pins
+				(pin
+					(num "A")
+					(name "A")
+					(type "passive")
+				)
+				(pin
+					(num "B")
+					(name "B")
+					(type "passive")
+				)
+				(pin
+					(num "C")
+					(name "C")
+					(type "passive")
+				)
+				(pin
+					(num "S1")
+					(name "S1")
+					(type "passive")
+				)
+				(pin
+					(num "S2")
+					(name "S2")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "FSR_Pad")
+			(fields
+				(field
+					(name "Reference") "FSR")
+				(field
+					(name "Value") "FSR402")
+				(field
+					(name "Footprint") "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.input.fsr_pad")
+				(field
+					(name "Somatic_Role") "fsr_pad")
+				(field
+					(name "Somatic_Label")
+				)
+				(field
+					(name "Somatic_Composite")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "1")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "SENSE")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "Fader_Linear_60mm")
+			(fields
+				(field
+					(name "Reference") "RV")
+				(field
+					(name "Value") "10k_Slide")
+				(field
+					(name "Footprint") "Potentiometer_THT:Potentiometer_Bourns_PTA4543_Single_Slide")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.input.fader")
+				(field
+					(name "Somatic_Role") "fader")
+				(field
+					(name "Somatic_Label")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "1")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "2")
+					(type "passive")
+				)
+				(pin
+					(num "3")
+					(name "3")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "LED_SK6812_MINI")
+			(fields
+				(field
+					(name "Reference") "D")
+				(field
+					(name "Value") "SK6812MINI")
+				(field
+					(name "Footprint") "LED_SMD:LED_SK6812MINI_PLCC4_3.5x3.5mm_P1.75mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.output.sk6812")
+				(field
+					(name "Somatic_Role") "sk6812")
+				(field
+					(name "Somatic_Composite")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "VDD")
+					(type "power_in")
+				)
+				(pin
+					(num "2")
+					(name "DOUT")
+					(type "output")
+				)
+				(pin
+					(num "3")
+					(name "VSS")
+					(type "power_in")
+				)
+				(pin
+					(num "4")
+					(name "DIN")
+					(type "input")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "Mux_CD74HC4067")
+			(fields
+				(field
+					(name "Reference") "U")
+				(field
+					(name "Value") "CD74HC4067")
+				(field
+					(name "Footprint") "Package_SO:SSOP-24_5.3x8.2mm_P0.65mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.expander.cd74hc4067")
+				(field
+					(name "Somatic_Role") "cd74hc4067")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "SIG")
+					(type "bidirectional")
+				)
+				(pin
+					(num "2")
+					(name "C7")
+					(type "bidirectional")
+				)
+				(pin
+					(num "3")
+					(name "C6")
+					(type "bidirectional")
+				)
+				(pin
+					(num "4")
+					(name "C5")
+					(type "bidirectional")
+				)
+				(pin
+					(num "5")
+					(name "C4")
+					(type "bidirectional")
+				)
+				(pin
+					(num "6")
+					(name "C3")
+					(type "bidirectional")
+				)
+				(pin
+					(num "7")
+					(name "C2")
+					(type "bidirectional")
+				)
+				(pin
+					(num "8")
+					(name "C1")
+					(type "bidirectional")
+				)
+				(pin
+					(num "9")
+					(name "C0")
+					(type "bidirectional")
+				)
+				(pin
+					(num "10")
+					(name "S0")
+					(type "input")
+				)
+				(pin
+					(num "11")
+					(name "S1")
+					(type "input")
+				)
+				(pin
+					(num "12")
+					(name "GND")
+					(type "power_in")
+				)
+				(pin
+					(num "13")
+					(name "S3")
+					(type "input")
+				)
+				(pin
+					(num "14")
+					(name "S2")
+					(type "input")
+				)
+				(pin
+					(num "15")
+					(name "EN")
+					(type "input")
+				)
+				(pin
+					(num "24")
+					(name "VCC")
+					(type "power_in")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "OLED_SSD1306_I2C")
+			(fields
+				(field
+					(name "Reference") "DISP")
+				(field
+					(name "Value") "SSD1306_128x64")
+				(field
+					(name "Footprint") "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.output.oled_ssd1306")
+				(field
+					(name "Somatic_Role") "oled")
+				(field
+					(name "I2C_Address") "0x3C")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "VCC")
+					(type "power_in")
+				)
+				(pin
+					(num "2")
+					(name "GND")
+					(type "power_in")
+				)
+				(pin
+					(num "3")
+					(name "SCL")
+					(type "input")
+				)
+				(pin
+					(num "4")
+					(name "SDA")
+					(type "bidirectional")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "Potentiometer_Rotary")
+			(fields
+				(field
+					(name "Reference") "RV")
+				(field
+					(name "Value") "10k_B")
+				(field
+					(name "Footprint") "Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.input.potentiometer")
+				(field
+					(name "Somatic_Role") "potentiometer")
+				(field
+					(name "Somatic_Label")
+				)
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "1")
+					(type "passive")
+				)
+				(pin
+					(num "2")
+					(name "2")
+					(type "passive")
+				)
+				(pin
+					(num "3")
+					(name "3")
+					(type "passive")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "RaspberryPi_Pico")
+			(description "Raspberry Pi Pico RP2040 MCU module for Somatic MIDI controllers")
+			(docs "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf")
+			(fields
+				(field
+					(name "Reference") "U")
+				(field
+					(name "Value") "RaspberryPi_Pico")
+				(field
+					(name "Footprint") "Module:RPi_Pico_SMD_TH")
+				(field
+					(name "Datasheet") "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf")
+				(field
+					(name "Description") "Raspberry Pi Pico RP2040 MCU module for Somatic MIDI controllers")
+				(field
+					(name "Somatic_Definition") "somatic.mcu.rp2040_pico")
+				(field
+					(name "Somatic_Role") "rp2040")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "GP0")
+					(type "bidirectional")
+				)
+				(pin
+					(num "2")
+					(name "GP1")
+					(type "bidirectional")
+				)
+				(pin
+					(num "4")
+					(name "GP2")
+					(type "bidirectional")
+				)
+				(pin
+					(num "5")
+					(name "GP3")
+					(type "bidirectional")
+				)
+				(pin
+					(num "6")
+					(name "GP4")
+					(type "bidirectional")
+				)
+				(pin
+					(num "7")
+					(name "GP5")
+					(type "bidirectional")
+				)
+				(pin
+					(num "9")
+					(name "GP6")
+					(type "bidirectional")
+				)
+				(pin
+					(num "10")
+					(name "GP7")
+					(type "bidirectional")
+				)
+				(pin
+					(num "11")
+					(name "GP8")
+					(type "bidirectional")
+				)
+				(pin
+					(num "12")
+					(name "GP9")
+					(type "bidirectional")
+				)
+				(pin
+					(num "14")
+					(name "GP10")
+					(type "bidirectional")
+				)
+				(pin
+					(num "15")
+					(name "GP11")
+					(type "bidirectional")
+				)
+				(pin
+					(num "16")
+					(name "GP12")
+					(type "bidirectional")
+				)
+				(pin
+					(num "17")
+					(name "GP13")
+					(type "bidirectional")
+				)
+				(pin
+					(num "19")
+					(name "GP14")
+					(type "bidirectional")
+				)
+				(pin
+					(num "20")
+					(name "GP15")
+					(type "bidirectional")
+				)
+				(pin
+					(num "21")
+					(name "GP16")
+					(type "bidirectional")
+				)
+				(pin
+					(num "22")
+					(name "GP17")
+					(type "bidirectional")
+				)
+				(pin
+					(num "24")
+					(name "GP18")
+					(type "bidirectional")
+				)
+				(pin
+					(num "25")
+					(name "GP19")
+					(type "bidirectional")
+				)
+				(pin
+					(num "26")
+					(name "GP20")
+					(type "bidirectional")
+				)
+				(pin
+					(num "27")
+					(name "GP21")
+					(type "bidirectional")
+				)
+				(pin
+					(num "29")
+					(name "GP22")
+					(type "bidirectional")
+				)
+				(pin
+					(num "31")
+					(name "GP26_ADC0")
+					(type "bidirectional")
+				)
+				(pin
+					(num "32")
+					(name "GP27_ADC1")
+					(type "bidirectional")
+				)
+				(pin
+					(num "34")
+					(name "GP28_ADC2")
+					(type "bidirectional")
+				)
+				(pin
+					(num "36")
+					(name "3V3")
+					(type "power_out")
+				)
+				(pin
+					(num "38")
+					(name "GND")
+					(type "power_in")
+				)
+				(pin
+					(num "40")
+					(name "VBUS")
+					(type "power_out")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "ShiftReg_74HC165")
+			(fields
+				(field
+					(name "Reference") "U")
+				(field
+					(name "Value") "74HC165")
+				(field
+					(name "Footprint") "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.expander.74hc165")
+				(field
+					(name "Somatic_Role") "74hc165")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "SH/LD")
+					(type "input")
+				)
+				(pin
+					(num "2")
+					(name "CLK")
+					(type "input")
+				)
+				(pin
+					(num "3")
+					(name "E")
+					(type "input")
+				)
+				(pin
+					(num "4")
+					(name "F")
+					(type "input")
+				)
+				(pin
+					(num "5")
+					(name "G")
+					(type "input")
+				)
+				(pin
+					(num "6")
+					(name "H")
+					(type "input")
+				)
+				(pin
+					(num "8")
+					(name "GND")
+					(type "power_in")
+				)
+				(pin
+					(num "9")
+					(name "QH")
+					(type "output")
+				)
+				(pin
+					(num "10")
+					(name "SER")
+					(type "input")
+				)
+				(pin
+					(num "11")
+					(name "A")
+					(type "input")
+				)
+				(pin
+					(num "12")
+					(name "B")
+					(type "input")
+				)
+				(pin
+					(num "13")
+					(name "C")
+					(type "input")
+				)
+				(pin
+					(num "14")
+					(name "D")
+					(type "input")
+				)
+				(pin
+					(num "16")
+					(name "VCC")
+					(type "power_in")
+				)
+			)
+		)
+		(libpart
+			(lib "Somatic")
+			(part "ShiftReg_74HC595")
+			(fields
+				(field
+					(name "Reference") "U")
+				(field
+					(name "Value") "74HC595")
+				(field
+					(name "Footprint") "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm")
+				(field
+					(name "Datasheet")
+				)
+				(field
+					(name "Description")
+				)
+				(field
+					(name "Somatic_Definition") "somatic.expander.74hc595")
+				(field
+					(name "Somatic_Role") "74hc595")
+			)
+			(pins
+				(pin
+					(num "1")
+					(name "QB")
+					(type "output")
+				)
+				(pin
+					(num "2")
+					(name "QC")
+					(type "output")
+				)
+				(pin
+					(num "3")
+					(name "QD")
+					(type "output")
+				)
+				(pin
+					(num "4")
+					(name "QE")
+					(type "output")
+				)
+				(pin
+					(num "5")
+					(name "QF")
+					(type "output")
+				)
+				(pin
+					(num "6")
+					(name "QG")
+					(type "output")
+				)
+				(pin
+					(num "7")
+					(name "QH")
+					(type "output")
+				)
+				(pin
+					(num "8")
+					(name "GND")
+					(type "power_in")
+				)
+				(pin
+					(num "9")
+					(name "QH'")
+					(type "output")
+				)
+				(pin
+					(num "11")
+					(name "SRCLK")
+					(type "input")
+				)
+				(pin
+					(num "12")
+					(name "RCLK")
+					(type "input")
+				)
+				(pin
+					(num "14")
+					(name "SER")
+					(type "input")
+				)
+				(pin
+					(num "15")
+					(name "QA")
+					(type "output")
+				)
+				(pin
+					(num "16")
+					(name "VCC")
+					(type "power_in")
+				)
+			)
+		)
+	)
+	(libraries
+		(library
+			(logical "Somatic")
+			(uri "${KIPRJMOD}/../../../kicad/Somatic.kicad_sym")
+		)
+	)
+	(nets
+		(net
+			(code "1")
+			(name "+3V3")
+			(class "Default")
+			(node
+				(ref "D1")
+				(pin "1")
+				(pinfunction "VDD_1")
+				(pintype "power_in")
+			)
+			(node
+				(ref "D2")
+				(pin "1")
+				(pinfunction "VDD_1")
+				(pintype "power_in")
+			)
+			(node
+				(ref "D3")
+				(pin "1")
+				(pinfunction "VDD_1")
+				(pintype "power_in")
+			)
+			(node
+				(ref "D30")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "D31")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "D4")
+				(pin "1")
+				(pinfunction "VDD_1")
+				(pintype "power_in")
+			)
+			(node
+				(ref "DISP1")
+				(pin "1")
+				(pinfunction "VCC_1")
+				(pintype "power_in")
+			)
+			(node
+				(ref "FSR1")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "FSR2")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R1")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R10")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R11")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R12")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R13")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R14")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R2")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "RV1")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "RV2")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "RV3")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "36")
+				(pinfunction "3V3_36")
+				(pintype "power_out")
+			)
+			(node
+				(ref "U2")
+				(pin "16")
+				(pinfunction "VCC_16")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U3")
+				(pin "16")
+				(pinfunction "VCC_16")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U4")
+				(pin "24")
+				(pinfunction "VCC_24")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U5")
+				(pin "32")
+				(pinfunction "VCC_32")
+				(pintype "power_in")
+			)
+		)
+		(net
+			(code "2")
+			(name "/CH1_BTN")
+			(class "Default")
+			(node
+				(ref "SW1")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "7")
+				(pinfunction "GP5_7")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "3")
+			(name "/CH1_ENC_A")
+			(class "Default")
+			(node
+				(ref "ENC1")
+				(pin "A")
+				(pinfunction "A_A")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "4")
+				(pinfunction "GP2_4")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "4")
+			(name "/CH1_ENC_B")
+			(class "Default")
+			(node
+				(ref "ENC1")
+				(pin "B")
+				(pinfunction "B_B")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "5")
+				(pinfunction "GP3_5")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "5")
+			(name "/CH1_ENC_SW")
+			(class "Default")
+			(node
+				(ref "ENC1")
+				(pin "S1")
+				(pinfunction "S1_S1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "6")
+				(pinfunction "GP4_6")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "6")
+			(name "/CH1_POT")
+			(class "Default")
+			(node
+				(ref "RV1")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "31")
+				(pinfunction "GP26_ADC0_31")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "7")
+			(name "/CH2_BTN")
+			(class "Default")
+			(node
+				(ref "SW2")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "9")
+				(pinfunction "GP6_9")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "8")
+			(name "/FSR_DIRECT")
+			(class "Default")
+			(node
+				(ref "FSR2")
+				(pin "2")
+				(pinfunction "SENSE_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "R31")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "34")
+				(pinfunction "GP28_ADC2_34")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "9")
+			(name "/I2C_SCL")
+			(class "Default")
+			(node
+				(ref "DISP1")
+				(pin "3")
+				(pinfunction "SCL_3")
+				(pintype "input")
+			)
+			(node
+				(ref "R2")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "2")
+				(pinfunction "GP1_2")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "10")
+			(name "/I2C_SDA")
+			(class "Default")
+			(node
+				(ref "DISP1")
+				(pin "4")
+				(pinfunction "SDA_4")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "R1")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "1")
+				(pinfunction "GP0_1")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "11")
+			(name "/LED20_A")
+			(class "Default")
+			(node
+				(ref "D20")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "R20")
+				(pin "2")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "12")
+			(name "/LED_DATA_0")
+			(class "Default")
+			(node
+				(ref "D1")
+				(pin "4")
+				(pinfunction "DIN_4")
+				(pintype "input")
+			)
+			(node
+				(ref "U1")
+				(pin "15")
+				(pinfunction "GP11_15")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "13")
+			(name "/LED_DATA_1")
+			(class "Default")
+			(node
+				(ref "D1")
+				(pin "2")
+				(pinfunction "DOUT_2")
+				(pintype "output")
+			)
+			(node
+				(ref "D2")
+				(pin "4")
+				(pinfunction "DIN_4")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "14")
+			(name "/LED_DATA_2")
+			(class "Default")
+			(node
+				(ref "D2")
+				(pin "2")
+				(pinfunction "DOUT_2")
+				(pintype "output")
+			)
+			(node
+				(ref "D3")
+				(pin "4")
+				(pinfunction "DIN_4")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "15")
+			(name "/LED_DATA_3")
+			(class "Default")
+			(node
+				(ref "D3")
+				(pin "2")
+				(pinfunction "DOUT_2")
+				(pintype "output")
+			)
+			(node
+				(ref "D4")
+				(pin "4")
+				(pinfunction "DIN_4")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "16")
+			(name "/MUX_C0")
+			(class "Default")
+			(node
+				(ref "RV2")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U4")
+				(pin "9")
+				(pinfunction "C0_9")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "17")
+			(name "/MUX_C1")
+			(class "Default")
+			(node
+				(ref "FSR1")
+				(pin "2")
+				(pinfunction "SENSE_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "R30")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U4")
+				(pin "8")
+				(pinfunction "C1_8")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "18")
+			(name "/MUX_C2")
+			(class "Default")
+			(node
+				(ref "RV3")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U4")
+				(pin "7")
+				(pinfunction "C2_7")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "19")
+			(name "/MUX_S0")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "24")
+				(pinfunction "GP18_24")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U4")
+				(pin "10")
+				(pinfunction "S0_10")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "20")
+			(name "/MUX_S1")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "25")
+				(pinfunction "GP19_25")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U4")
+				(pin "11")
+				(pinfunction "S1_11")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "21")
+			(name "/MUX_S2")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "26")
+				(pinfunction "GP20_26")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U4")
+				(pin "14")
+				(pinfunction "S2_14")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "22")
+			(name "/MUX_S3")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "27")
+				(pinfunction "GP21_27")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U4")
+				(pin "13")
+				(pinfunction "S3_13")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "23")
+			(name "/MUX_SIG")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "32")
+				(pinfunction "GP27_ADC1_32")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U4")
+				(pin "1")
+				(pinfunction "SIG_1")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "24")
+			(name "/M_COL0")
+			(class "Default")
+			(node
+				(ref "D10")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "D12")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "12")
+				(pinfunction "GP9_12")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "25")
+			(name "/M_COL1")
+			(class "Default")
+			(node
+				(ref "D11")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "D13")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "14")
+				(pinfunction "GP10_14")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "26")
+			(name "/M_MID_00")
+			(class "Default")
+			(node
+				(ref "D10")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW10")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "27")
+			(name "/M_MID_01")
+			(class "Default")
+			(node
+				(ref "D11")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW11")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "28")
+			(name "/M_MID_10")
+			(class "Default")
+			(node
+				(ref "D12")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW12")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "29")
+			(name "/M_MID_11")
+			(class "Default")
+			(node
+				(ref "D13")
+				(pin "2")
+				(pinfunction "A_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW13")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+		)
+		(net
+			(code "30")
+			(name "/M_ROW0")
+			(class "Default")
+			(node
+				(ref "SW10")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW11")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "10")
+				(pinfunction "GP7_10")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "31")
+			(name "/M_ROW1")
+			(class "Default")
+			(node
+				(ref "SW12")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW13")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "11")
+				(pinfunction "GP8_11")
+				(pintype "bidirectional")
+			)
+		)
+		(net
+			(code "32")
+			(name "/SPI_CLK")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "21")
+				(pinfunction "GP16_21")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U3")
+				(pin "11")
+				(pinfunction "SRCLK_11")
+				(pintype "input")
+			)
+			(node
+				(ref "U5")
+				(pin "3")
+				(pinfunction "SCLK_3")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "33")
+			(name "/SPI_MOSI")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "20")
+				(pinfunction "GP15_20")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U3")
+				(pin "14")
+				(pinfunction "SER_14")
+				(pintype "input")
+			)
+			(node
+				(ref "U5")
+				(pin "4")
+				(pinfunction "SIN_4")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "34")
+			(name "/SR165_CLK")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "17")
+				(pinfunction "GP13_17")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U2")
+				(pin "2")
+				(pinfunction "CLK_2")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "35")
+			(name "/SR165_DATA")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "19")
+				(pinfunction "GP14_19")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U2")
+				(pin "9")
+				(pinfunction "QH_9")
+				(pintype "output")
+			)
+		)
+		(net
+			(code "36")
+			(name "/SR165_LOAD")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "16")
+				(pinfunction "GP12_16")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U2")
+				(pin "1")
+				(pinfunction "SH/LD_1")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "37")
+			(name "/SR595_LATCH")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "22")
+				(pinfunction "GP17_22")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U3")
+				(pin "12")
+				(pinfunction "RCLK_12")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "38")
+			(name "/SR595_QA")
+			(class "Default")
+			(node
+				(ref "R20")
+				(pin "1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U3")
+				(pin "15")
+				(pinfunction "QA_15")
+				(pintype "output")
+			)
+		)
+		(net
+			(code "39")
+			(name "/SR_IN_A")
+			(class "Default")
+			(node
+				(ref "ENC2")
+				(pin "A")
+				(pinfunction "A_A")
+				(pintype "passive")
+			)
+			(node
+				(ref "R10")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U2")
+				(pin "11")
+				(pinfunction "A_11")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "40")
+			(name "/SR_IN_B")
+			(class "Default")
+			(node
+				(ref "ENC2")
+				(pin "B")
+				(pinfunction "B_B")
+				(pintype "passive")
+			)
+			(node
+				(ref "R11")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U2")
+				(pin "12")
+				(pinfunction "B_12")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "41")
+			(name "/SR_IN_C")
+			(class "Default")
+			(node
+				(ref "ENC2")
+				(pin "S1")
+				(pinfunction "S1_S1")
+				(pintype "passive")
+			)
+			(node
+				(ref "R12")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U2")
+				(pin "13")
+				(pinfunction "C_13")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "42")
+			(name "/SR_IN_D")
+			(class "Default")
+			(node
+				(ref "R13")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW3")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U2")
+				(pin "14")
+				(pinfunction "D_14")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "43")
+			(name "/SR_IN_E")
+			(class "Default")
+			(node
+				(ref "R14")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW4")
+				(pin "1")
+				(pinfunction "1_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U2")
+				(pin "3")
+				(pinfunction "E_3")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "44")
+			(name "/TLC_OUT0")
+			(class "Default")
+			(node
+				(ref "D30")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U5")
+				(pin "5")
+				(pinfunction "OUT0_5")
+				(pintype "open_collector")
+			)
+		)
+		(net
+			(code "45")
+			(name "/TLC_OUT1")
+			(class "Default")
+			(node
+				(ref "D31")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "U5")
+				(pin "6")
+				(pinfunction "OUT1_6")
+				(pintype "open_collector")
+			)
+		)
+		(net
+			(code "46")
+			(name "/TLC_XLAT")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "29")
+				(pinfunction "GP22_29")
+				(pintype "bidirectional")
+			)
+			(node
+				(ref "U5")
+				(pin "30")
+				(pinfunction "XLAT_30")
+				(pintype "input")
+			)
+		)
+		(net
+			(code "47")
+			(name "GND")
+			(class "Default")
+			(node
+				(ref "D1")
+				(pin "3")
+				(pinfunction "VSS_3")
+				(pintype "power_in")
+			)
+			(node
+				(ref "D2")
+				(pin "3")
+				(pinfunction "VSS_3")
+				(pintype "power_in")
+			)
+			(node
+				(ref "D20")
+				(pin "1")
+				(pinfunction "K_1")
+				(pintype "passive")
+			)
+			(node
+				(ref "D3")
+				(pin "3")
+				(pinfunction "VSS_3")
+				(pintype "power_in")
+			)
+			(node
+				(ref "D4")
+				(pin "3")
+				(pinfunction "VSS_3")
+				(pintype "power_in")
+			)
+			(node
+				(ref "DISP1")
+				(pin "2")
+				(pinfunction "GND_2")
+				(pintype "power_in")
+			)
+			(node
+				(ref "ENC1")
+				(pin "C")
+				(pinfunction "C_C")
+				(pintype "passive")
+			)
+			(node
+				(ref "ENC1")
+				(pin "S2")
+				(pinfunction "S2_S2")
+				(pintype "passive")
+			)
+			(node
+				(ref "ENC2")
+				(pin "C")
+				(pinfunction "C_C")
+				(pintype "passive")
+			)
+			(node
+				(ref "ENC2")
+				(pin "S2")
+				(pinfunction "S2_S2")
+				(pintype "passive")
+			)
+			(node
+				(ref "R30")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "R31")
+				(pin "2")
+				(pintype "passive")
+			)
+			(node
+				(ref "RV1")
+				(pin "3")
+				(pinfunction "3_3")
+				(pintype "passive")
+			)
+			(node
+				(ref "RV2")
+				(pin "3")
+				(pinfunction "3_3")
+				(pintype "passive")
+			)
+			(node
+				(ref "RV3")
+				(pin "3")
+				(pinfunction "3_3")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW1")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW2")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW3")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "SW4")
+				(pin "2")
+				(pinfunction "2_2")
+				(pintype "passive")
+			)
+			(node
+				(ref "U1")
+				(pin "38")
+				(pinfunction "GND_38")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U2")
+				(pin "10")
+				(pinfunction "SER_10")
+				(pintype "input")
+			)
+			(node
+				(ref "U2")
+				(pin "4")
+				(pinfunction "F_4")
+				(pintype "input")
+			)
+			(node
+				(ref "U2")
+				(pin "5")
+				(pinfunction "G_5")
+				(pintype "input")
+			)
+			(node
+				(ref "U2")
+				(pin "6")
+				(pinfunction "H_6")
+				(pintype "input")
+			)
+			(node
+				(ref "U2")
+				(pin "8")
+				(pinfunction "GND_8")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U3")
+				(pin "8")
+				(pinfunction "GND_8")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U4")
+				(pin "12")
+				(pinfunction "GND_12")
+				(pintype "power_in")
+			)
+			(node
+				(ref "U4")
+				(pin "15")
+				(pinfunction "EN_15")
+				(pintype "input")
+			)
+			(node
+				(ref "U5")
+				(pin "1")
+				(pinfunction "GND_1")
+				(pintype "power_in")
+			)
+		)
+		(net
+			(code "48")
+			(name "unconnected-(D4-DOUT-Pad2)")
+			(class "Default")
+			(node
+				(ref "D4")
+				(pin "2")
+				(pinfunction "DOUT_2")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "49")
+			(name "unconnected-(U1-VBUS-Pad40)")
+			(class "Default")
+			(node
+				(ref "U1")
+				(pin "40")
+				(pinfunction "VBUS_40")
+				(pintype "power_out+no_connect")
+			)
+		)
+		(net
+			(code "50")
+			(name "unconnected-(U3-QB-Pad1)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "1")
+				(pinfunction "QB_1")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "51")
+			(name "unconnected-(U3-QC-Pad2)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "2")
+				(pinfunction "QC_2")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "52")
+			(name "unconnected-(U3-QD-Pad3)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "3")
+				(pinfunction "QD_3")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "53")
+			(name "unconnected-(U3-QE-Pad4)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "4")
+				(pinfunction "QE_4")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "54")
+			(name "unconnected-(U3-QF-Pad5)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "5")
+				(pinfunction "QF_5")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "55")
+			(name "unconnected-(U3-QG-Pad6)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "6")
+				(pinfunction "QG_6")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "56")
+			(name "unconnected-(U3-QH'-Pad9)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "9")
+				(pinfunction "QH'_9")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "57")
+			(name "unconnected-(U3-QH-Pad7)")
+			(class "Default")
+			(node
+				(ref "U3")
+				(pin "7")
+				(pinfunction "QH_7")
+				(pintype "output+no_connect")
+			)
+		)
+		(net
+			(code "58")
+			(name "unconnected-(U4-C3-Pad6)")
+			(class "Default")
+			(node
+				(ref "U4")
+				(pin "6")
+				(pinfunction "C3_6")
+				(pintype "bidirectional+no_connect")
+			)
+		)
+		(net
+			(code "59")
+			(name "unconnected-(U4-C4-Pad5)")
+			(class "Default")
+			(node
+				(ref "U4")
+				(pin "5")
+				(pinfunction "C4_5")
+				(pintype "bidirectional+no_connect")
+			)
+		)
+		(net
+			(code "60")
+			(name "unconnected-(U4-C5-Pad4)")
+			(class "Default")
+			(node
+				(ref "U4")
+				(pin "4")
+				(pinfunction "C5_4")
+				(pintype "bidirectional+no_connect")
+			)
+		)
+		(net
+			(code "61")
+			(name "unconnected-(U4-C6-Pad3)")
+			(class "Default")
+			(node
+				(ref "U4")
+				(pin "3")
+				(pinfunction "C6_3")
+				(pintype "bidirectional+no_connect")
+			)
+		)
+		(net
+			(code "62")
+			(name "unconnected-(U4-C7-Pad2)")
+			(class "Default")
+			(node
+				(ref "U4")
+				(pin "2")
+				(pinfunction "C7_2")
+				(pintype "bidirectional+no_connect")
+			)
+		)
+		(net
+			(code "63")
+			(name "unconnected-(U5-OUT2-Pad7)")
+			(class "Default")
+			(node
+				(ref "U5")
+				(pin "7")
+				(pinfunction "OUT2_7")
+				(pintype "open_collector+no_connect")
+			)
+		)
+		(net
+			(code "64")
+			(name "unconnected-(U5-OUT3-Pad8)")
+			(class "Default")
+			(node
+				(ref "U5")
+				(pin "8")
+				(pinfunction "OUT3_8")
+				(pintype "open_collector+no_connect")
+			)
+		)
+		(net
+			(code "65")
+			(name "unconnected-(U5-SOUT-Pad29)")
+			(class "Default")
+			(node
+				(ref "U5")
+				(pin "29")
+				(pinfunction "SOUT_29")
+				(pintype "output+no_connect")
+			)
+		)
+	)
+)

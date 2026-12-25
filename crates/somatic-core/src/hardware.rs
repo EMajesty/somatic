@@ -13,7 +13,13 @@ pub struct SchematicSource {
     pub imported_at: DateTime<Utc>,
     #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub tool_version: Option<String>,
     pub sheet_count: usize,
+    #[serde(default)]
+    pub sheet_paths: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,13 +30,23 @@ pub struct ImportedPin {
     pub pin_type: String,
 }
 
-/// An electrical component imported authoritatively from KiCad.
+/// An electrical component imported authoritatively from KiCad (`kicad-cli`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportedComponent {
-    /// Stable identity anchored to KiCad schematic UUID (or explicit `Somatic_Id`).
+    /// Stable identity anchored to `Somatic_Id` or full hierarchical KiCad UUID path.
     pub id: ComponentId,
+    /// Full hierarchical KiCad UUID path (e.g. `"/sheet-uuid/sym-uuid"`), unique across repeated sheets.
+    #[serde(default)]
+    pub kicad_path: Option<String>,
+    /// Leaf symbol UUID (or primary unit UUID for multi-unit symbols).
     #[serde(default)]
     pub kicad_uuid: Option<String>,
+    /// All unit UUIDs when a component is a multi-unit symbol.
+    #[serde(default)]
+    pub unit_uuids: Vec<String>,
+    /// Human-readable hierarchical sheet path (e.g. `"/"`, `"/Channel_1/"`).
+    #[serde(default)]
+    pub sheet_path: String,
     pub reference: String,
     pub value: String,
     pub lib_id: String,
@@ -40,12 +56,9 @@ pub struct ImportedComponent {
     pub properties: BTreeMap<String, String>,
     #[serde(default)]
     pub pins: Vec<ImportedPin>,
-    /// Classified component definition resolved by `ComponentRegistry`.
     pub definition_id: DefinitionId,
-    /// Optional user override for unclassified or specialized symbols.
     #[serde(default)]
     pub definition_override: Option<DefinitionId>,
-    /// Human-readable display label (defaults to `Somatic_Label` or `reference`).
     pub display_name: String,
 }
 
@@ -66,7 +79,7 @@ pub struct NetNode {
     pub pin_name: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImportedNet {
     pub code: i32,
     pub name: String,
@@ -74,6 +87,9 @@ pub struct ImportedNet {
     pub is_power: bool,
     #[serde(default)]
     pub is_ground: bool,
+    /// Parsed nominal rail voltage in volts (e.g., `Some(3.3)` for `+3V3`, `Some(5.0)` for `+5V`).
+    #[serde(default)]
+    pub voltage_v: Option<f32>,
     pub nodes: Vec<NetNode>,
 }
 
@@ -105,7 +121,7 @@ pub struct ErcReport {
     pub violations: Vec<ErcViolation>,
 }
 
-/// Authoritative electrical hardware definition imported from KiCad (read-only in Somatic).
+/// Authoritative electrical hardware snapshot imported from KiCad (read-only in Somatic).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ImportedHardware {
     #[serde(default)]
@@ -133,14 +149,36 @@ impl ImportedHardware {
             .find(|c| c.reference.eq_ignore_ascii_case(reference))
     }
 
-    pub fn component_by_uuid(&self, uuid: &str) -> Option<&ImportedComponent> {
-        let needle = uuid.trim_start_matches('/');
+    pub fn components_by_reference(&self, reference: &str) -> Vec<&ImportedComponent> {
+        self.components
+            .iter()
+            .filter(|c| c.reference.eq_ignore_ascii_case(reference))
+            .collect()
+    }
+
+    pub fn component_by_kicad_path(&self, path: &str) -> Option<&ImportedComponent> {
+        let norm = normalize_kicad_path(path);
         self.components.iter().find(|c| {
-            c.kicad_uuid
+            c.kicad_path
                 .as_deref()
-                .map(|u| u.trim_start_matches('/'))
-                .is_some_and(|u| u.eq_ignore_ascii_case(needle))
+                .is_some_and(|p| normalize_kicad_path(p) == norm)
         })
+    }
+
+    pub fn components_by_leaf_uuid(&self, uuid: &str) -> Vec<&ImportedComponent> {
+        let needle = uuid.trim().trim_matches('/').to_ascii_lowercase();
+        let leaf = needle.rsplit('/').next().unwrap_or(&needle);
+        self.components
+            .iter()
+            .filter(|c| {
+                c.kicad_uuid
+                    .as_deref()
+                    .is_some_and(|u| u.trim_matches('/').eq_ignore_ascii_case(leaf))
+                    || c.unit_uuids
+                        .iter()
+                        .any(|u| u.trim_matches('/').eq_ignore_ascii_case(leaf))
+            })
+            .collect()
     }
 
     pub fn nets_for_component(&self, id: &ComponentId) -> Vec<(&ImportedNet, &NetNode)> {
@@ -154,6 +192,16 @@ impl ImportedHardware {
         }
         out
     }
+}
+
+pub fn normalize_kicad_path(path: &str) -> String {
+    let trimmed = path.trim().trim_matches('/');
+    trimmed
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 // ============================================================================
@@ -183,10 +231,25 @@ pub enum DerivedSignalSource {
         chip_ref: String,
         bit_index: usize,
     },
+    ShiftRegisterOutBit {
+        chain_id: String,
+        chip_ref: String,
+        bit_index: usize,
+    },
     MultiplexerChannel {
         mux_id: ComponentId,
         mux_ref: String,
         channel: u8,
+    },
+    PwmDriverChannel {
+        driver_id: String,
+        chip_ref: String,
+        channel: u8,
+    },
+    SwitchMatrixCell {
+        matrix_name: String,
+        row: usize,
+        col: usize,
     },
 }
 
@@ -200,10 +263,23 @@ impl DerivedSignalSource {
                 chip_ref,
                 bit_index,
                 ..
-            } => format!("{chip_ref}[bit {bit_index}]"),
+            } => format!("{chip_ref}[in bit {bit_index}]"),
+            Self::ShiftRegisterOutBit {
+                chip_ref,
+                bit_index,
+                ..
+            } => format!("{chip_ref}[out bit {bit_index}]"),
             Self::MultiplexerChannel {
                 mux_ref, channel, ..
             } => format!("{mux_ref}.C{channel}"),
+            Self::PwmDriverChannel {
+                chip_ref, channel, ..
+            } => format!("{chip_ref}.OUT{channel}"),
+            Self::SwitchMatrixCell {
+                matrix_name,
+                row,
+                col,
+            } => format!("{matrix_name}[R{row},C{col}]"),
         }
     }
 }
@@ -261,6 +337,39 @@ pub struct DerivedEncoder {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedMatrixCell {
+    pub row: usize,
+    pub col: usize,
+    pub component_id: ComponentId,
+    pub reference: String,
+    pub diode_ref: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedSwitchMatrix {
+    pub name: String,
+    pub mcu_id: ComponentId,
+    pub mcu_ref: String,
+    pub row_pins: Vec<String>,
+    pub col_pins: Vec<String>,
+    pub has_all_diodes: bool,
+    pub cells: Vec<DerivedMatrixCell>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedMultiplexer {
+    pub component_id: ComponentId,
+    pub reference: String,
+    pub mcu_id: ComponentId,
+    pub mcu_ref: String,
+    pub sig_gpio: String,
+    pub adc_channel: Option<u8>,
+    pub select_pins: Vec<String>,
+    pub enable_tied_low: bool,
+    pub connected_channels: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DerivedShiftBit {
     pub bit_index: usize,
     pub chip_ref: String,
@@ -301,6 +410,27 @@ pub struct DerivedLedChain {
     pub data_pin: String,
     pub series_resistor_ref: Option<String>,
     pub pixels: Vec<DerivedLedPixel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedPwmOutput {
+    pub channel: u8,
+    pub chip_ref: String,
+    pub component_id: ComponentId,
+    pub reference: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DerivedPwmLedDriver {
+    pub id: String,
+    pub model: String,
+    pub mcu_id: ComponentId,
+    pub mcu_ref: String,
+    pub data_pin: String,
+    pub clock_pin: String,
+    pub latch_pin: String,
+    pub chip_refs: Vec<String>,
+    pub outputs: Vec<DerivedPwmOutput>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,8 +489,11 @@ pub struct DerivedTopology {
     pub direct_inputs: Vec<DerivedDirectInput>,
     pub analog_inputs: Vec<DerivedAnalogInput>,
     pub encoders: Vec<DerivedEncoder>,
+    pub matrices: Vec<DerivedSwitchMatrix>,
+    pub multiplexers: Vec<DerivedMultiplexer>,
     pub shift_chains: Vec<DerivedShiftChain>,
     pub led_chains: Vec<DerivedLedChain>,
+    pub pwm_led_drivers: Vec<DerivedPwmLedDriver>,
     pub direct_leds: Vec<DerivedDirectLed>,
     pub buses: Vec<DerivedBus>,
     pub issues: Vec<CircuitIssue>,
@@ -378,6 +511,21 @@ impl DerivedTopology {
                     inp.pull_mode,
                     inp.net_name
                 ));
+            }
+        }
+        for m in &self.matrices {
+            for cell in &m.cells {
+                if &cell.component_id == id {
+                    let diode = cell
+                        .diode_ref
+                        .as_deref()
+                        .map(|d| format!(" (diode {d})"))
+                        .unwrap_or_else(|| " (no diode!)".to_owned());
+                    lines.push(format!(
+                        "MATRIX {} [R{}, C{}]{}",
+                        m.name, cell.row, cell.col, diode
+                    ));
+                }
             }
         }
         for an in &self.analog_inputs {
@@ -419,6 +567,16 @@ impl DerivedTopology {
                     lines.push(format!(
                         "{} pixel #{} ← {}.{} ({})",
                         ch.protocol, px.pixel_index, ch.mcu_ref, ch.data_pin, ch.id
+                    ));
+                }
+            }
+        }
+        for drv in &self.pwm_led_drivers {
+            for out in &drv.outputs {
+                if &out.component_id == id {
+                    lines.push(format!(
+                        "{} {}.OUT{} ({})",
+                        drv.model, out.chip_ref, out.channel, drv.id
                     ));
                 }
             }

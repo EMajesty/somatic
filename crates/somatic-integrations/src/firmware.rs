@@ -61,12 +61,15 @@ impl FirmwareBackend for NeutralIrExportBackend {
         ));
         summary.push_str(&format!("MCUs: {}\n", hw.mcus.len()));
         summary.push_str(&format!("Digital Inputs: {}\n", hw.direct_inputs.len()));
+        summary.push_str(&format!("Switch Matrices: {}\n", hw.matrices.len()));
         summary.push_str(&format!("Analog Inputs: {}\n", hw.analog_inputs.len()));
+        summary.push_str(&format!("Analog Multiplexers: {}\n", hw.multiplexers.len()));
         summary.push_str(&format!("Rotary Encoders: {}\n", hw.encoders.len()));
         summary.push_str(&format!(
             "Shift Register Chains: {}\n",
             hw.shift_chains.len()
         ));
+        summary.push_str(&format!("PWM LED Drivers: {}\n", hw.pwm_led_drivers.len()));
         summary.push_str(&format!(
             "Addressable LED Chains: {} ({} pixels)\n",
             hw.led_chains.len(),

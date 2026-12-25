@@ -4,46 +4,43 @@
 
 > **KiCad defines the hardware; Somatic defines its behaviour.**
 
-Somatic imports authoritative electrical connectivity from KiCad schematics (via `kicad-cli` netlist/ERC export or native S-expression parsing) and optional physical placement from one or more KiCad PCBs, derives hardware topology automatically, and provides a compact CAD-inspired desktop studio for surface arrangement, layered MIDI behaviour, real-time spatial LED effects, and headless-engine controller simulation.
+Somatic uses `kicad-cli` as its authoritative electrical schematic connectivity and ERC backend, natively parses optional KiCad PCB geometry for physical placement, derives hardware topology deterministically from a data-driven component registry, and provides a compact CAD-inspired desktop studio for surface arrangement, layered MIDI behaviour, real-time spatial LED effects, and headless controller simulation.
 
 ---
 
 ## Workflow & Key Features
 
-1. **Authoritative KiCad Schematic, Netlist & ERC Import (`somatic-kicad`)**
-   - Imports `.kicad_sch` (invoking `kicad-cli sch export netlist --format kicadsexpr` and `kicad-cli sch erc --format json` when installed, with automatic native Rust `.kicad_sch` S-expression fallback) and `.net` netlists.
-   - Recognises standard KiCad symbols (`RaspberryPi_Pico`, `SW_Push`, `RotaryEncoder_Switch`, `R_Potentiometer`, `WS2812B`, `74HC165`, `74HC595`, `CD74HC4067`, `SSD1306`, passives) and Somatic symbol metadata (`Somatic_Role`, `Somatic_Label`, `Somatic_Composite`, etc.).
-   - Integrates KiCad ERC violations alongside component-aware derived circuit validation.
-2. **Read-Only Derived Hardware Topology**
-   - Deterministically derives MCU pin maps, direct GPIO switches, direct/multiplexed ADC controls, quadrature encoders, daisy-chained `74HC165` shift registers, `WS2812B` LED chains (tracing through series resistors), direct LEDs, and I2C buses.
-   - Explicitly flags unsupported, ambiguous, or invalid circuitry (e.g., analog wiper on non-ADC GPIO, branching WS2812B `DOUT`, incomplete encoder, missing series/divider/pull-up resistors, unclassified symbols) rather than guessing.
-3. **Optional Multi-PCB Import & Surface Layout Canvas**
-   - Imports one or multiple `.kicad_pcb` assemblies (`Edge.Cuts` outlines, mounting holes, footprint coordinates/rotations) alongside manual drag-and-drop placement of unplaced schematic parts, alignment/distribution tools, smart snap guides, visual grouping, and virtual-only controls.
-   - **Composite Controls** strictly link existing imported electrical components (e.g., encoder + surrounding RGB LEDs, or FSR pad + underglow LED).
-4. **Reviewable Reimports**
-   - Reimporting an updated schematic or PCB previews Added, Updated, Removed, and manual-position deltas before applying, preserving placements, groups, composites, and MIDI mappings through stable KiCad UUID identities.
-5. **Headless Event-Processing Engine & Live Simulation**
-   - `ControllerEngine` (in `somatic-core`) processes press/release, momentary/toggle, continuous analog curves/deadzones, relative/absolute encoders, FSR strike/aftertouch/release hysteresis, momentary/toggle/set layers, and modifiers with zero stuck notes.
-   - Simulate mode on the canvas drives `ControllerEngine` live, emitting MIDI over OS ports (`midir`) or the built-in virtual loopback router and triggering real-time spatial LED effects.
-6. **Spatial LED Effects & Neutral Controller IR**
-   - Real-time physical-coordinate LED effects (**Directional Waves**, **Radial Ripples**, **Spatial Gradients**, **Reactive Pulses**) rendered directly over physical WS2812B coordinates.
-   - Framework-agnostic `ControllerIr` JSON export ready for future firmware backends.
+1. **Authoritative `kicad-cli` Schematic & ERC Backend (`somatic-kicad`)**
+   - Imports `.kicad_sch` directly via `kicad-cli sch export netlist --format kicadsexpr` and `kicad-cli sch erc --format json --severity-all` (as well as pre-exported KiCad `.net` S-expression netlists and `.erc.json` reports).
+   - Handles hierarchical sheets, repeated sheet instances (preserving distinct per-instance UUID paths and sheet-scoped composites), multi-unit symbols, schematic revisions, and custom library/instance properties.
+2. **Installable Somatic KiCad Symbol Library ([kicad/](kicad/))**
+   - Ships [`kicad/Somatic.kicad_sym`](kicad/Somatic.kicad_sym) and [`kicad/sym-lib-table`](kicad/sym-lib-table) with ready-to-use symbols for `RaspberryPi_Pico`, `Button_Tactile`, `Encoder_EC11_Switch`, `Potentiometer_Rotary`, `Fader_Linear_60mm`, `FSR_Pad`, `LED_SK6812_MINI`, `OLED_SSD1306_I2C`, `ShiftReg_74HC165`, `ShiftReg_74HC595`, `Mux_CD74HC4067`, and `Driver_TLC5947`, reusing standard KiCad footprints.
+   - Standard KiCad symbols (`MCU_Module:RaspberryPi_Pico`, `Switch:SW_Push`, `Device:RotaryEncoder_Switch`, `Device:R_Potentiometer`, `LED:WS2812B`, `LED:SK6812`, `74xx:74HC165`, `74xx:74HC595`, `Analog_Switch:CD74HC4067`, `Driver_LED:TLC5947`, `Display_Graphic:SSD1306`, passives) are also recognised automatically.
+3. **Data-Driven Derived Hardware Topology & Electrical Validation**
+   - Deterministically derives MCU pin maps, direct GPIO switches, diode-isolated switch matrices, direct & `CD74HC4067`-multiplexed ADC controls (pots, faders, FSR voltage dividers), quadrature encoders, `74HC165` input & `74HC595` output shift-register chains, `TLC5947` SPI PWM LED drivers, `SK6812`/`WS2812B` addressable LED chains, discrete indicator LEDs, and I2C buses (`SSD1306`, `IS31FL3731`).
+   - Explicitly flags electrical issues rather than guessing: floating required pins (`HW090`), missing power rails (`HW082`), out-of-range supply rails (`HW083`), voltage-domain violations like 5V analog on 3.3V RP2040 ADC (`HW080`) or 5V SK6812 driven by 3.3V GPIO (`HW081`), missing pull-ups on `74HC165` (`HW043`) or I2C (`HW032`), missing FSR voltage-divider resistors (`HW062`), missing matrix anti-ghosting diodes (`HW045`), branching LED `DOUT` (`HW020`), analog on non-ADC pins (`HW061`), and unclassified components (`HW001`).
+4. **Hardened Multi-PCB Import & Reviewable Reimports**
+   - Natively parses one or multiple `.kicad_pcb` files (`Edge.Cuts` outlines, mounting holes, footprint coordinates/rotations/hierarchical `(path ...)` UUIDs) while rejecting ambiguous leaf-UUID or duplicate footprint matches instead of silently guessing.
+   - Schematic reimports preview Added, Updated, **Replaced** (definition/class changed), Removed, and blocking **Conflicts** (duplicate `Somatic_Id` or duplicate reference designators) before applying, preserving surface layout, groups, composites, and MIDI bindings across reference renames.
+5. **Headless Event-Processing Engine, Spatial LEDs & Neutral IR**
+   - `ControllerEngine` (`somatic-core`) processes press/release, momentary/toggle, continuous analog curves/deadzones, relative/absolute encoders, FSR strike/aftertouch/release hysteresis, momentary/toggle/set layers, and modifiers with zero stuck notes.
+   - Real-time physical-coordinate spatial LED effects (**Directional Waves**, **Radial Ripples**, **Spatial Gradients**, **Reactive Pulses**) render over physical PCB coordinates and compile cleanly into framework-agnostic `ControllerIr` JSON for future firmware backends.
 
 ---
 
-## Bundled KiCad Example Project
+## Bundled KiCad Example Projects
 
-Somatic ships with real KiCad 8 files under [examples/kicad/somatic-m1/](file:///home/emaj/git/somatic/examples/kicad/somatic-m1/) and a saved v2 project at [examples/somatic-m1.somatic.json](file:///home/emaj/git/somatic/examples/somatic-m1.somatic.json):
-
-- **`somatic-m1.kicad_sch`**: RP2040 / Raspberry Pi Pico with direct GPIO buttons (`SW1`, `SW2`), direct ADC pot/fader/FSR pad (`RV1`, `RV2`, `FSR1` + pull-down `R1`), direct encoder (`ENC1`), 2× chained `74HC165` shift registers (`U2`, `U3`) reading 4 buttons + `ENC2`, 6-pixel `WS2812B` chain (`D1..D6` via 330Ω `R2`), and I2C `SSD1306` OLED (`DISP1` + 4.7k pull-ups `R3`/`R4`).
-- **`somatic-m1.kicad_pcb`** + **`somatic-m1-fader-wing.kicad_pcb`**: Two separate PCB assemblies placed side by side on the 248 × 130 mm aluminum enclosure.
-- **`somatic-m1.erc.json`**: KiCad ERC JSON report.
+- **[`examples/kicad/somatic-m1/`](examples/kicad/somatic-m1/)** + **[`examples/somatic-m1.somatic.json`](examples/somatic-m1.somatic.json)**:
+  - Full hierarchical KiCad project (`somatic-m1.kicad_sch` + repeated `channel_strip.kicad_sch` instantiated twice as `/Channel_1/` and `/Channel_2/`, `somatic-m1.kicad_pro`, `sym-lib-table`, 2 PCB assemblies `somatic-m1.kicad_pcb` & `somatic-m1-fader-wing.kicad_pcb`).
+  - Demonstrates Raspberry Pi Pico, repeated hierarchical channel strips, 2×2 diode switch matrix, `74HC165` input SR (with external pull-ups), `74HC595` output SR + LED, `CD74HC4067` analog mux, `TLC5947` PWM LED driver, direct & muxed FSR velocity pads, `SK6812` RGB LED chain, and I2C `SSD1306` OLED — passing `kicad-cli` ERC with 0 errors and 0 warnings.
+- **[`examples/kicad/somatic-mini-pad/`](examples/kicad/somatic-mini-pad/)**:
+  - Compact single-board RP2040 controller with a 2×2 diode switch matrix, direct FSR velocity pad, EC11 encoder, rotary pot, and 4-pixel `SK6812` chain.
 
 ---
 
 ## Getting Started
 
-### Using Nix
+### Using Nix (includes Rust toolchain + `kicad-cli`)
 
 ```bash
 nix develop
@@ -58,12 +55,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+*(Integration tests invoke `kicad-cli` from `PATH` or `KICAD_CLI`.)*
+
 ---
 
 ## Documentation
 
-- [docs/architecture.md](file:///home/emaj/git/somatic/docs/architecture.md) — Workspace architecture, derived topology, reimport engine, and `ControllerEngine`.
-- [docs/kicad-convention.md](file:///home/emaj/git/somatic/docs/kicad-convention.md) — KiCad symbol recognition and `Somatic_*` property metadata convention.
+- [docs/architecture.md](docs/architecture.md) — Workspace architecture, authoritative `kicad-cli` pipeline, data-driven derivation, hardened reimports, and `ControllerEngine`.
+- [docs/kicad-convention.md](docs/kicad-convention.md) — Installable Somatic KiCad symbol library, `Somatic_*` property convention, supported circuit patterns, and electrical validation codes.
+- [kicad/README.md](kicad/README.md) — Installing and using `Somatic.kicad_sym` in KiCad 8/9/10.
 
 ## License
 

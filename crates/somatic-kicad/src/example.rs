@@ -1,6 +1,6 @@
 use crate::erc::parse_kicad_erc_json;
+use crate::netlist::parse_kicad_netlist;
 use crate::pcb::parse_kicad_pcb;
-use crate::schematic::parse_kicad_schematic;
 use chrono::Utc;
 use somatic_core::{
     BehaviourConfig, BlendMode, CcMode, ColorStop, ComponentBinding, ComponentId,
@@ -13,8 +13,10 @@ use somatic_core::{
 };
 use std::collections::BTreeMap;
 
-pub const EXAMPLE_SCHEMATIC_SRC: &str =
-    include_str!("../../../examples/kicad/somatic-m1/somatic-m1.kicad_sch");
+/// Authoritative `kicad-cli`-exported S-expression netlist for Somatic M1
+/// (generated from `examples/kicad/somatic-m1/somatic-m1.kicad_sch` + repeated `channel_strip.kicad_sch`).
+pub const EXAMPLE_NETLIST_SRC: &str =
+    include_str!("../../../examples/kicad/somatic-m1/somatic-m1.net");
 pub const EXAMPLE_MAIN_PCB_SRC: &str =
     include_str!("../../../examples/kicad/somatic-m1/somatic-m1.kicad_pcb");
 pub const EXAMPLE_WING_PCB_SRC: &str =
@@ -22,20 +24,21 @@ pub const EXAMPLE_WING_PCB_SRC: &str =
 pub const EXAMPLE_ERC_SRC: &str =
     include_str!("../../../examples/kicad/somatic-m1/somatic-m1.erc.json");
 
-/// Build the reference **Somatic M1** project directly by importing the real KiCad schematic,
-/// two KiCad PCB assemblies (main board + analog fader wing), and KiCad ERC report, then
-/// layering Somatic behaviour (MIDI layers, modifiers, feedback) and spatial LED effects on top.
+/// Build the reference **Somatic M1** project directly by importing its `kicad-cli`-exported
+/// hierarchical KiCad schematic netlist, two KiCad PCB assemblies (main control board + analog
+/// fader wing), and KiCad ERC report, then layering Somatic MIDI behaviour and spatial LED effects.
 pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProject {
-    let mut hw = parse_kicad_schematic(
+    let mut hw = parse_kicad_netlist(
         "examples/kicad/somatic-m1/somatic-m1.kicad_sch",
-        EXAMPLE_SCHEMATIC_SRC,
+        "kicad-cli sch export netlist",
+        EXAMPLE_NETLIST_SRC,
         registry,
     )
-    .expect("parse embedded reference KiCad schematic");
+    .expect("parse embedded kicad-cli netlist for Somatic M1");
     hw.erc_report = parse_kicad_erc_json(EXAMPLE_ERC_SRC).ok();
 
     let now = Utc::now();
-    let w = 248.0;
+    let w = 252.0;
     let h = 130.0;
     let inset = 6.0;
 
@@ -44,14 +47,18 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
         metadata: ProjectMetadata {
             name: "Somatic M1 — RP2040 Hybrid Performance Controller".to_owned(),
             author: "Somatic Reference Design (somati.cc)".to_owned(),
-            description: "Imported directly from KiCad (somatic-m1.kicad_sch + 2 PCB assemblies). Features RP2040 MCU, direct GPIO buttons, ADC pot/fader/FSR pad, direct & shift-registered EC11 encoders, 2x chained 74HC165 shift registers, 6-pixel WS2812B LED chain, and I2C SSD1306 OLED.".to_owned(),
+            description: "Imported via kicad-cli from hierarchical KiCad schematics (somatic-m1.kicad_sch + repeated channel_strip.kicad_sch + 2 PCB assemblies). Demonstrates RP2040 Pico, repeated hierarchical channel strips, 2x2 diode switch matrix, 74HC165 input SR, 74HC595 output SR, CD74HC4067 analog mux, TLC5947 PWM LED driver, FSR velocity pads, SK6812 RGB chain, and I2C SSD1306 OLED.".to_owned(),
             created_at: now,
             updated_at: now,
             tags: vec![
                 "kicad".to_owned(),
                 "rp2040".to_owned(),
+                "hierarchical".to_owned(),
                 "74hc165".to_owned(),
-                "ws2812b".to_owned(),
+                "74hc595".to_owned(),
+                "cd74hc4067".to_owned(),
+                "tlc5947".to_owned(),
+                "sk6812".to_owned(),
             ],
         },
         ..Default::default()
@@ -85,8 +92,12 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
         ],
     };
 
-    // Apply schematic import (automatically builds metadata composites from Somatic_Composite!)
+    // Apply schematic import (automatically builds per-sheet metadata composites!)
     let sch_plan = plan_schematic_reimport(&project, hw, registry);
+    assert!(
+        !sch_plan.has_blocking_conflicts(),
+        "Somatic M1 schematic must have zero reimport conflicts"
+    );
     apply_schematic_reimport(&mut project, sch_plan);
 
     // Import PCB Assembly 1 (Main Control Board at 10, 10 mm)
@@ -98,6 +109,10 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
     )
     .expect("parse main KiCad PCB");
     let pcb1_plan = plan_pcb_import(&project, main_pcb.assembly, &main_pcb.footprints, registry);
+    assert!(
+        pcb1_plan.ambiguous_matches.is_empty() && pcb1_plan.duplicate_footprints.is_empty(),
+        "Main PCB footprint matching must be unambiguous"
+    );
     apply_pcb_import(&mut project, pcb1_plan, true);
 
     // Import PCB Assembly 2 (Analog Fader Wing at 186, 10 mm)
@@ -109,6 +124,10 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
     )
     .expect("parse wing KiCad PCB");
     let pcb2_plan = plan_pcb_import(&project, wing_pcb.assembly, &wing_pcb.footprints, registry);
+    assert!(
+        pcb2_plan.ambiguous_matches.is_empty() && pcb2_plan.duplicate_footprints.is_empty(),
+        "Wing PCB footprint matching must be unambiguous"
+    );
     apply_pcb_import(&mut project, pcb2_plan, true);
 
     // Helper to look up stable ComponentId by KiCad Reference
@@ -117,26 +136,23 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
             .hardware
             .component_by_reference(reference)
             .map(|c| c.id.clone())
-            .expect("reference component present")
+            .unwrap_or_else(|| panic!("expected reference {reference} in Somatic M1"))
     };
 
     // Visual groups
     project
         .layout
-        .group_components(&[id_of("ENC1"), id_of("ENC2")], "Macro Encoders");
+        .group_components(&[id_of("ENC1"), id_of("ENC2")], "Channel Strip Encoders");
+    project
+        .layout
+        .group_components(&[id_of("FSR1"), id_of("FSR2")], "Velocity FSR Pads");
     project.layout.group_components(
-        &[
-            id_of("FSR1"),
-            id_of("SW3"),
-            id_of("SW4"),
-            id_of("SW5"),
-            id_of("SW6"),
-        ],
-        "Pads & Triggers",
+        &[id_of("SW10"), id_of("SW11"), id_of("SW12"), id_of("SW13")],
+        "2x2 Diode Switch Matrix",
     );
     project
         .layout
-        .group_components(&[id_of("RV1"), id_of("RV2")], "Analog Wing");
+        .group_components(&[id_of("RV1"), id_of("RV2"), id_of("RV3")], "Analog Wing");
 
     // Configure MIDI Behaviour (3 Layers + Shift Modifier + Bidirectional Feedback)
     let layer_main = LayerId::new("layer_main");
@@ -175,7 +191,7 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
         param_overrides: BTreeMap::new(),
     };
 
-    // Encoders (ENC1 direct, ENC2 via 74HC165 chain)
+    // Hierarchical Channel Strip Encoders (ENC1 direct GPIO, ENC2 via 74HC165)
     for (idx, r) in ["ENC1", "ENC2"].iter().enumerate() {
         let cid = id_of(r);
         behaviour.upsert_binding(ComponentBinding {
@@ -228,7 +244,7 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
         });
     }
 
-    // Direct buttons: SW1 Play (Toggle Note 94), SW2 Shift (Momentary Modifier)
+    // Channel strip direct buttons: SW1 Play (Toggle Note 94), SW2 Shift (Momentary Modifier)
     behaviour.upsert_binding(ComponentBinding {
         component_id: id_of("SW1"),
         slot_id: "switch".to_owned(),
@@ -266,7 +282,33 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
         }),
     });
 
-    // FSR Velocity Pad (FSR1 + D3 composite)
+    // 74HC165 Shift-Registered buttons: SW3 (Scene A), SW4 (Toggle Perform Layer)
+    behaviour.upsert_binding(ComponentBinding {
+        component_id: id_of("SW3"),
+        slot_id: "switch".to_owned(),
+        layer_id: layer_main.clone(),
+        modifier_id: None,
+        action: MidiAction::Note {
+            channel: 10,
+            note: 49,
+            velocity: 112,
+            mode: TriggerMode::Momentary,
+        },
+        feedback: None,
+    });
+    behaviour.upsert_binding(ComponentBinding {
+        component_id: id_of("SW4"),
+        slot_id: "switch".to_owned(),
+        layer_id: layer_main.clone(),
+        modifier_id: None,
+        action: MidiAction::LayerSwitch {
+            target_layer: layer_perform,
+            mode: LayerSwitchMode::Toggle,
+        },
+        feedback: None,
+    });
+
+    // FSR Velocity Pads: FSR1 (via CD74HC4067 mux, paired with D3), FSR2 (direct ADC2)
     behaviour.upsert_binding(ComponentBinding {
         component_id: id_of("FSR1"),
         slot_id: "fsr".to_owned(),
@@ -291,9 +333,22 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
             off_color: [18, 22, 32],
         }),
     });
+    behaviour.upsert_binding(ComponentBinding {
+        component_id: id_of("FSR2"),
+        slot_id: "fsr".to_owned(),
+        layer_id: layer_main.clone(),
+        modifier_id: None,
+        action: MidiAction::Note {
+            channel: 10,
+            note: 38,
+            velocity: 118,
+            mode: TriggerMode::Momentary,
+        },
+        feedback: None,
+    });
 
-    // Shift-registered buttons SW3..SW5 (drum notes) + SW6 (Layer toggle to Perform)
-    for (r, note) in [("SW3", 38u8), ("SW4", 39), ("SW5", 42)] {
+    // 2x2 Diode-Isolated Switch Matrix (SW10..SW13)
+    for (r, note) in [("SW10", 42u8), ("SW11", 44), ("SW12", 46), ("SW13", 51)] {
         behaviour.upsert_binding(ComponentBinding {
             component_id: id_of(r),
             slot_id: "switch".to_owned(),
@@ -302,57 +357,34 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
             action: MidiAction::Note {
                 channel: 10,
                 note,
-                velocity: 112,
+                velocity: 110,
                 mode: TriggerMode::Momentary,
             },
             feedback: None,
         });
     }
-    behaviour.upsert_binding(ComponentBinding {
-        component_id: id_of("SW6"),
-        slot_id: "switch".to_owned(),
-        layer_id: layer_main.clone(),
-        modifier_id: None,
-        action: MidiAction::LayerSwitch {
-            target_layer: layer_perform,
-            mode: LayerSwitchMode::Toggle,
-        },
-        feedback: None,
-    });
 
-    // Analog wing: RV1 Cutoff Pot (CC 74), RV2 Master Fader (CC 7)
-    behaviour.upsert_binding(ComponentBinding {
-        component_id: id_of("RV1"),
-        slot_id: "wiper".to_owned(),
-        layer_id: layer_main.clone(),
-        modifier_id: None,
-        action: MidiAction::ControlChange {
-            channel: 1,
-            cc: 74,
-            min: 0,
-            max: 127,
-            mode: CcMode::Absolute,
-        },
-        feedback: None,
-    });
-    behaviour.upsert_binding(ComponentBinding {
-        component_id: id_of("RV2"),
-        slot_id: "wiper".to_owned(),
-        layer_id: layer_main.clone(),
-        modifier_id: None,
-        action: MidiAction::ControlChange {
-            channel: 1,
-            cc: 7,
-            min: 0,
-            max: 127,
-            mode: CcMode::Absolute,
-        },
-        feedback: None,
-    });
+    // Analog wing: RV1 Cutoff Pot (ADC0), RV2 Resonance Pot (Mux C0), RV3 Master Fader (Mux C2)
+    for (r, cc) in [("RV1", 74u8), ("RV2", 71), ("RV3", 7)] {
+        behaviour.upsert_binding(ComponentBinding {
+            component_id: id_of(r),
+            slot_id: "wiper".to_owned(),
+            layer_id: layer_main.clone(),
+            modifier_id: None,
+            action: MidiAction::ControlChange {
+                channel: 1,
+                cc,
+                min: 0,
+                max: 127,
+                mode: CcMode::Absolute,
+            },
+            feedback: None,
+        });
+    }
 
     project.behaviour = behaviour;
 
-    // Spatial LED Effects over the physical WS2812B coordinates imported from KiCad PCB!
+    // Spatial LED Effects over the physical SK6812 coordinates imported from KiCad PCB!
     project.runtime = RuntimeConfig {
         effects: vec![
             SpatialLedEffect {
@@ -419,7 +451,7 @@ pub fn build_kicad_example_project(registry: &ComponentRegistry) -> SomaticProje
                 name: "Pad Strike Ripple".to_owned(),
                 enabled: true,
                 kind: SpatialEffectKind::RadialRipple {
-                    origin_mm: Vec2Mm::new(36.0, 82.0),
+                    origin_mm: Vec2Mm::new(76.0, 94.0),
                     follow_trigger_position: true,
                     speed_mm_per_sec: 120.0,
                     ring_width_mm: 24.0,

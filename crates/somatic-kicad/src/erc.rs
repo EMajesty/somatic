@@ -33,6 +33,8 @@ struct RawErcViolation {
     #[serde(default)]
     severity: String,
     #[serde(default)]
+    excluded: bool,
+    #[serde(default)]
     description: String,
     #[serde(default)]
     items: Vec<RawErcItem>,
@@ -64,10 +66,14 @@ pub fn parse_kicad_erc_json(raw: &str) -> Result<ErcReport, ErcError> {
             sheet.path
         };
         for v in sheet.violations {
-            let severity = match v.severity.to_ascii_lowercase().as_str() {
-                "error" => ErcSeverity::Error,
-                "exclusion" | "excluded" => ErcSeverity::Exclusion,
-                _ => ErcSeverity::Warning,
+            let severity = if v.excluded {
+                ErcSeverity::Exclusion
+            } else {
+                match v.severity.to_ascii_lowercase().as_str() {
+                    "error" => ErcSeverity::Error,
+                    "exclusion" | "excluded" => ErcSeverity::Exclusion,
+                    _ => ErcSeverity::Warning,
+                }
             };
             let pos = v
                 .items

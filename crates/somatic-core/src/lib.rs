@@ -332,6 +332,9 @@ mod tests {
         proj.hardware.components.push(ImportedComponent {
             id: stable_id.clone(),
             kicad_uuid: Some("11111111-2222-3333-4444-555555555555".to_owned()),
+            kicad_path: Some("/11111111-2222-3333-4444-555555555555".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/".to_owned(),
             reference: "SW1".to_owned(),
             value: "SW_Push".to_owned(),
             lib_id: "Switch:SW_Push".to_owned(),
@@ -363,6 +366,9 @@ mod tests {
         incoming.components.push(ImportedComponent {
             id: stable_id.clone(),
             kicad_uuid: Some("11111111-2222-3333-4444-555555555555".to_owned()),
+            kicad_path: Some("/11111111-2222-3333-4444-555555555555".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/".to_owned(),
             reference: "SW_PLAY".to_owned(),
             value: "SW_Push".to_owned(),
             lib_id: "Switch:SW_Push".to_owned(),
@@ -376,6 +382,9 @@ mod tests {
         incoming.components.push(ImportedComponent {
             id: ComponentId::new("kicad:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
             kicad_uuid: Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_owned()),
+            kicad_path: Some("/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/".to_owned(),
             reference: "SW2".to_owned(),
             value: "SW_Push".to_owned(),
             lib_id: "Switch:SW_Push".to_owned(),
@@ -388,8 +397,10 @@ mod tests {
         });
 
         let plan = plan_schematic_reimport(&proj, incoming, &reg);
+        assert!(!plan.has_blocking_conflicts());
         assert_eq!(plan.added.len(), 1);
         assert_eq!(plan.updated.len(), 1);
+        assert!(plan.replaced.is_empty());
         assert!(plan.updated[0].preserved_placement);
         assert_eq!(plan.updated[0].preserved_bindings, 1);
         assert!(plan.removed.is_empty());
@@ -408,5 +419,176 @@ mod tests {
             proj.hardware.component(&stable_id).unwrap().display_name,
             "PLAY"
         );
+    }
+
+    #[test]
+    fn reimport_flags_replaced_component_and_duplicate_conflicts() {
+        let reg = ComponentRegistry::with_builtins();
+        let mut proj = SomaticProject::default();
+        let id1 = ComponentId::new("custom:slot_a");
+        proj.hardware.components.push(ImportedComponent {
+            id: id1.clone(),
+            kicad_uuid: Some("aaa".to_owned()),
+            kicad_path: Some("/aaa".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/".to_owned(),
+            reference: "SW1".to_owned(),
+            value: "SW_Push".to_owned(),
+            lib_id: "Switch:SW_Push".to_owned(),
+            footprint: String::new(),
+            properties: BTreeMap::new(),
+            pins: vec![],
+            definition_id: DefinitionId::new("somatic.input.button"),
+            definition_override: None,
+            display_name: "SW1".to_owned(),
+        });
+        proj.behaviour.upsert_binding(ComponentBinding {
+            component_id: id1.clone(),
+            slot_id: "switch".to_owned(),
+            layer_id: LayerId::new("layer_main"),
+            modifier_id: None,
+            action: MidiAction::Note {
+                channel: 1,
+                note: 60,
+                velocity: 100,
+                mode: TriggerMode::Momentary,
+            },
+            feedback: None,
+        });
+
+        // Replace SW1 with a potentiometer at the same stable ID + introduce a duplicate reference
+        let mut incoming = ImportedHardware::default();
+        incoming.components.push(ImportedComponent {
+            id: id1.clone(),
+            kicad_uuid: Some("aaa".to_owned()),
+            kicad_path: Some("/aaa".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/".to_owned(),
+            reference: "RV1".to_owned(),
+            value: "10k".to_owned(),
+            lib_id: "Device:R_Potentiometer".to_owned(),
+            footprint: String::new(),
+            properties: BTreeMap::new(),
+            pins: vec![],
+            definition_id: DefinitionId::new("somatic.input.potentiometer"),
+            definition_override: None,
+            display_name: "RV1".to_owned(),
+        });
+        incoming.components.push(ImportedComponent {
+            id: ComponentId::new("kicad:bbb"),
+            kicad_uuid: Some("bbb".to_owned()),
+            kicad_path: Some("/bbb".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/".to_owned(),
+            reference: "RV1".to_owned(), // duplicate reference!
+            value: "10k".to_owned(),
+            lib_id: "Device:R_Potentiometer".to_owned(),
+            footprint: String::new(),
+            properties: BTreeMap::new(),
+            pins: vec![],
+            definition_id: DefinitionId::new("somatic.input.potentiometer"),
+            definition_override: None,
+            display_name: "RV1".to_owned(),
+        });
+
+        let plan = plan_schematic_reimport(&proj, incoming, &reg);
+        assert!(plan.has_blocking_conflicts());
+        assert_eq!(plan.conflicts.len(), 1);
+        assert_eq!(plan.conflicts[0].kind, "duplicate_reference");
+        assert_eq!(plan.replaced.len(), 1);
+        assert_eq!(
+            plan.replaced[0].old_definition.as_str(),
+            "somatic.input.button"
+        );
+        assert_eq!(
+            plan.replaced[0].new_definition.as_str(),
+            "somatic.input.potentiometer"
+        );
+        assert_eq!(plan.replaced[0].affected_bindings, 1);
+    }
+
+    #[test]
+    fn pcb_import_disambiguates_hierarchical_sheets_and_rejects_ambiguous_leaf_uuids() {
+        let reg = ComponentRegistry::with_builtins();
+        let mut proj = SomaticProject::default();
+        // Two repeated hierarchical sheet instances sharing the same leaf symbol UUID!
+        let c1 = ComponentId::new("kicad:sheet1/leaf-uuid");
+        let c2 = ComponentId::new("kicad:sheet2/leaf-uuid");
+        proj.hardware.components.push(ImportedComponent {
+            id: c1.clone(),
+            kicad_uuid: Some("leaf-uuid".to_owned()),
+            kicad_path: Some("/sheet1/leaf-uuid".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/Channel_1/".to_owned(),
+            reference: "SW101".to_owned(),
+            value: "SW_Push".to_owned(),
+            lib_id: "Switch:SW_Push".to_owned(),
+            footprint: String::new(),
+            properties: BTreeMap::new(),
+            pins: vec![],
+            definition_id: DefinitionId::new("somatic.input.button"),
+            definition_override: None,
+            display_name: "SW101".to_owned(),
+        });
+        proj.hardware.components.push(ImportedComponent {
+            id: c2.clone(),
+            kicad_uuid: Some("leaf-uuid".to_owned()),
+            kicad_path: Some("/sheet2/leaf-uuid".to_owned()),
+            unit_uuids: vec![],
+            sheet_path: "/Channel_2/".to_owned(),
+            reference: "SW201".to_owned(),
+            value: "SW_Push".to_owned(),
+            lib_id: "Switch:SW_Push".to_owned(),
+            footprint: String::new(),
+            properties: BTreeMap::new(),
+            pins: vec![],
+            definition_id: DefinitionId::new("somatic.input.button"),
+            definition_override: None,
+            display_name: "SW201".to_owned(),
+        });
+
+        let assembly = PcbAssembly {
+            id: AssemblyId::new("pcb_main"),
+            name: "Main".to_owned(),
+            source_path: "main.kicad_pcb".to_owned(),
+            origin_mm: Vec2Mm::new(0.0, 0.0),
+            rotation_deg: 0.0,
+            board_size_mm: Vec2Mm::new(100.0, 80.0),
+            outline_segments_mm: vec![],
+            mounting_holes: vec![],
+            visible: true,
+            locked: false,
+        };
+
+        let footprints = vec![
+            // Exact hierarchical path matches SW101 cleanly
+            PcbFootprintPlacement {
+                reference: "SW101".to_owned(),
+                kicad_path: Some("/sheet1/leaf-uuid".to_owned()),
+                local_pos_mm: Vec2Mm::new(20.0, 20.0),
+                local_rot_deg: 0.0,
+            },
+            // Duplicate footprint claiming SW101 again -> flagged as duplicate
+            PcbFootprintPlacement {
+                reference: "SW101_DUP".to_owned(),
+                kicad_path: Some("/sheet1/leaf-uuid".to_owned()),
+                local_pos_mm: Vec2Mm::new(25.0, 20.0),
+                local_rot_deg: 0.0,
+            },
+            // Ambiguous leaf-only UUID shared by both sheets -> rejected explicitly!
+            PcbFootprintPlacement {
+                reference: "SW_AMBIG".to_owned(),
+                kicad_path: Some("/leaf-uuid".to_owned()),
+                local_pos_mm: Vec2Mm::new(40.0, 20.0),
+                local_rot_deg: 0.0,
+            },
+        ];
+
+        let plan = plan_pcb_import(&proj, assembly, &footprints, &reg);
+        assert_eq!(plan.matched.len(), 1);
+        assert_eq!(plan.matched[0].component_id, c1);
+        assert_eq!(plan.duplicate_footprints.len(), 1);
+        assert_eq!(plan.ambiguous_matches.len(), 1);
+        assert_eq!(plan.ambiguous_matches[0].footprint_ref, "SW_AMBIG");
     }
 }
